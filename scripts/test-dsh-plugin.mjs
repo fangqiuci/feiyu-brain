@@ -1,4 +1,4 @@
-// 验证 DSH 插件形态：apply 能注册 4 个工具，每个工具都能跑通。
+// 验证 DSH 插件形态：apply 能把 14 个工具都注册上，每个都能跑通。
 //
 //   node scripts/test-dsh-plugin.mjs
 //
@@ -57,16 +57,17 @@ t('仍然 re-export 了库 API（两种用法共用一个包）', () => {
   }
 });
 
-mod.apply(ctx, { brainId: 'dsh', dataDir: tmp, roleDir: roles });
+mod.apply(ctx, { brainId: 'dsh', dataDir: tmp, roleDir: roles, mode: 'full' });
 
-t('注册了 9 个工具', () => {
-  if (tools.length !== 9) throw new Error(`实际 ${tools.length} 个：${tools.map((x) => x.name).join(',')}`);
+t('注册了 16 个工具（full 模式）', () => {
+  if (tools.length !== 16) throw new Error(`实际 ${tools.length} 个：${tools.map((x) => x.name).join(',')}`);
 });
 
 t('工具名符合约定', () => {
   const names = tools.map((x) => x.name).sort().join(',');
   const want = [
-    'feiyu_app', 'feiyu_diary', 'feiyu_feel', 'feiyu_lint', 'feiyu_observe',
+    'feiyu_act', 'feiyu_app', 'feiyu_capability', 'feiyu_diary', 'feiyu_emotion', 'feiyu_feel',
+    'feiyu_intent', 'feiyu_lint', 'feiyu_mind', 'feiyu_observe', 'feiyu_plan', 'feiyu_pulse',
     'feiyu_snapshot', 'feiyu_status', 'feiyu_tick', 'feiyu_wake',
   ].join(',');
   if (names !== want) throw new Error(names);
@@ -184,4 +185,19 @@ if (fails.length) {
   console.log(`✘ ${fails.length} 项失败`);
   process.exit(1);
 }
+t('ALL_TOOLS 和 doctor 白名单对得上（不然注册了也会被挡）', () => {
+  const all = mod.ALL_TOOLS ?? [];
+  const doc = fs.readFileSync(new URL('../lib/doctor.mjs', import.meta.url), 'utf8');
+  const missing = all.filter((x) => !doc.includes(x));
+  if (missing.length) throw new Error('doctor 缺: ' + missing.join(' '));
+});
+
+t('feiyu_app 能收到 approved / x / y / delta（不然闸门是死的）', () => {
+  const app = tools.find((t) => t.name === 'feiyu_app');
+  const props = Object.keys(app.parameters?.properties ?? {});
+  for (const k of ['approved', 'x', 'y', 'delta']) {
+    if (!props.includes(k)) throw new Error('缺参数: ' + k);
+  }
+});
+
 console.log(`✔ DSH 插件形态可用（${pass}/${pass}）`);

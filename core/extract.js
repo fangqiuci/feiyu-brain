@@ -24,7 +24,10 @@ export const TRAIT_LEXICON = {
 };
 
 /** 角色卡里可以直接写：`性格：嘴硬=0.9 心软=0.6` —— 手写覆盖自动统计 */
-const HINT_RE = /^[\s#>*\-\d.、]*?(?:性格|特质|traits)\s*[:：]\s*(.+)$/im;
+// 「性格：」后面可以同一行，也可以换行往下写，直到空行为止
+const HINT_RE = /^[\s#>*\-\d.、]*?(?:性格|特质|traits)\s*[:：][ \t]*([\s\S]*?)(?=\n[ \t]*\n|\n#{1,6}\s|(?![\s\S]))/im;
+// 列表写法：- 嘴硬 0.85 / * 心软=低
+const HINT_LIST_RE = /^[ \t]*[-*+][ \t]+([\u4e00-\u9fa5A-Za-z]{2,8})[ \t]*[=:：]?[ \t]*(\d+(?:\.\d+)?%?|很高|偏高|中等|低|高|很低|偏低|极低)[ \t]*$/gm;
 
 /** 压缩指数：让"出现最多的特质"不至于把其余全部压到地板。
  *  1.0 = 原始比例（很极端）；0.7 = 感知上更接近"人都有一点"。 */
@@ -79,10 +82,19 @@ const SELF_RE = /我(?:这人|这个人|嘛|呢)?([\u4e00-\u9fa5]{2,3})(?=[，,�
 
 /** 这些不是性格，是动作/虚词 */
 const NOT_TRAIT = new Set([
+  // 语气/判断碎片
   '觉得', '认为', '知道', '喜欢', '讨厌', '想要', '需要', '可以', '应该', '不会', '不要',
   '就是', '还是', '也是', '不是', '有点', '一些', '什么', '这个', '那个', '一个', '时候',
   '说话', '做事', '这样', '那样', '一样', '很多', '多少', '怎么', '为什么',
+  // 客套/礼貌/情绪短语：这些是"当下反应"，不是"她是谁"
+  '不好意思', '没关系', '没问题', '不客气', '谢谢', '对不起', '抱歉', '辛苦',
+  '开心', '难过', '生气', '高兴', '无聊', '累了', '困了', '饿了',
+  // 指代/泛称
+  '大家', '别人', '有人', '东西', '事情', '地方', '时间', '感觉', '反正', '其实',
 ]);
+
+/** 这些词尾/词头一律不当性格（「的鱼」「是鱼」这类碎片） */
+const NOT_TRAIT_RE = /^(?:的|是|在|有|和|与|或|把|被|让|给|对|跟|就|也|还|都|很|太|挺|更|最|不|没)/;
 
 /** 已被已知词表覆盖的说法，不再重复建维度 */
 function knownTraitOf(word) {
@@ -114,8 +126,8 @@ export function extractOpenTraits(cardText, { max = 8, known = null } = {}) {
     const word = stripAdverb(String(raw ?? '').trim());
     if (!word || word.length < 2 || word.length > 4) return;
     if (NOT_TRAIT.has(word)) return;
-    // 系动词碎片：「是鱼」「的鱼」这种不是性格
-    if (/^[是的了在有和与或个只把被]/.test(word)) return;
+    // 系动词/程度词的碎片：「的鱼」「是鱼」这种不是性格
+    if (NOT_TRAIT_RE.test(word)) return;
     if (knownTraitOf(word)) return;          // 归到已知维度了，不重复
     if (known && known[word] !== undefined) return;
     counts.set(word, (counts.get(word) ?? 0) + 1);
@@ -136,18 +148,89 @@ export function extractOpenTraits(cardText, { max = 8, known = null } = {}) {
  * 手写覆盖：卡里写一行 `性格：嘴硬=0.9 心软=0.6`，就按这个来。
  * 用来治"自动统计抽不准"——人比算法更知道她是啥样。
  */
-export function applyTraitHints(traits = {}, cardText = '') {
+/**
+ * 把"高/低/中等"这种说法翻成数字。
+ *
+ * 以前是非数字就 `continue`——用户写「嘴硬=低」直接被丢掉，
+ * 然后自动抽取把嘴硬填成 1，用户以为自己写了"低"，实际得到"很高"，**而且没有任何提示**。
+ */
+const QUALITATIVE = [
+  [/^(?:极高|非常高|特别高|超级高|拉满|爆表)$/, 0.95],
+  [/^(?:很高|偏高|较高|有点高|挺高)$/, 0.75],
+  [/^(?:高|强|明显)$/, 0.8],
+  [/^(?:中等|一般|普通|普通水平|中)$/, 0.5],
+  [/^(?:很低|极低|几乎没有|偏弱)$/, 0.15],
+  [/^(?:偏低|较低|有点低|挺低|弱)$/, 0.3],
+  [/^(?:低|小|不明显)$/, 0.25],
+];
+
+export function parseTraitValue(raw) {
+  const t = String(raw ?? '').trim();
+  if (!t) return null;
+  const num = Number(t);
+  if (Number.isFinite(num)) return Math.max(0, Math.min(1, num));
+  const pct = t.match(/^(\d+(?:\.\d+)?)\s*[%％]$/);
+  if (pct) return Math.max(0, Math.min(1, Number(pct[1]) / 100));
+  for (const [re, v] of QUALITATIVE) if (re.test(t)) return v;
+  return null; // 真的不认识
+}
+
+/**
+ * 解析卡里的手写特质。
+ * @returns {{traits:object, hints:Array<{name:string,raw:string,value:number|null}>}}
+ */
+export function parseTraitHints(traits = {}, cardText = '') {
   const m = HINT_RE.exec(String(cardText));
-  if (!m) return traits;
   const out = { ...traits };
-  for (const part of m[1].split(/[,，\s]+/).filter(Boolean)) {
-    const [k, v] = part.split(/[=:：]/);
-    const name = String(k ?? '').trim();
-    const num = Number(String(v ?? '').trim());
-    if (!name || !Number.isFinite(num)) continue;
-    out[name] = Math.max(0, Math.min(1, num));
+  const hints = [];
+  // 没有「性格：」块时也要往下走——卡可能只用了列表写法
+  if (!m) {
+    // 跳过整块解析，直接进列表兜底
+  } else {
+
+  // ① 整块写法：同一行写多个、或者一行一个，都行
+  //    先把 " = " 收成 "="，再按空白/逗号切，这样两种都能认
+  const normalized = String(m[1]).replace(/[ \t]*[=＝][ \t]*/g, '=').replace(/[ \t]*[：:][ \t]*/g, '：');
+  for (const part of normalized.split(/[\s,，;；、]+/).filter(Boolean)) {
+    const idx = part.search(/[=：]/);
+    if (idx <= 0) continue;
+    const name = part.slice(0, idx).trim();
+    const raw = part.slice(idx + 1).trim();
+    if (!name || !raw) continue;
+    const val = parseTraitValue(raw);
+    if (val === null) {
+      hints.push({ name, raw, value: null });
+      continue;
+    }
+    out[name] = val;
+    hints.push({ name, raw, value: val });
   }
-  return out;
+
+  }
+
+  // ② 列表写法：- 嘴硬 0.85
+  const text = String(cardText);
+  let lm;
+  HINT_LIST_RE.lastIndex = 0;
+  while ((lm = HINT_LIST_RE.exec(text)) !== null) {
+    const name = String(lm[1] ?? '').trim();
+    const raw = String(lm[2] ?? '').trim();
+    if (!name || hints.some((h) => h.name === name)) continue;
+    const val = parseTraitValue(raw);
+    if (val === null) {
+      hints.push({ name, raw, value: null });
+      continue;
+    }
+    out[name] = val;
+    hints.push({ name, raw, value: val });
+  }
+
+  return { traits: out, hints };
+}
+
+/** 兼容旧接口：只关心结果不要提示的调用方 */
+export function applyTraitHints(traits = {}, cardText = '') {
+  return parseTraitHints(traits, cardText).traits;
 }
 
 const SKIP_SECTIONS = [/^六、/, /^七、/]; // 六：AI 味黑名单；七：回复示例
@@ -156,7 +239,10 @@ const SKIP_SECTIONS = [/^六、/, /^七、/]; // 六：AI 味黑名单；七：�
 const META_RE = /本卡|提示词|角色卡|这里不重复|完整角色卡|由 .*预设/;
 
 /** 以"你是/我叫/本体是"开头的才是身份。放宽会误伤"你是谁"这种引用。 */
-const IDENTITY_RE = /^(你是|我叫|本体是)/;
+// 「我叫X」算身份，「我是X」也算——只认前者的话，20 年后每条鱼都会忘了自己是谁。
+// 「我叫X」「我是X」「你是X」都算身份描述。
+// 只认「我叫」的话，20 年后每条鱼都会忘了自己是谁。
+const IDENTITY_RE = /^(?:我(?:叫|名叫|是一名|是个|是|这个人|就是)|你是(?:一个|一位)?|我的名字|大家都叫我|本人)/;
 const CONSTRAINT_RE = /不要|别|绝不|禁止|不认|不叫/;
 
 /** 去掉 Markdown 标记——QQ 上 ** 和 ` 会显示成乱码。 */
@@ -190,8 +276,14 @@ export function extractUnits(cardText, { max = 200, log = null } = {}) {
   };
 
   const push = (raw, kind, weight) => {
-    const t = plainText(raw);
-    if (t.length < 5 || t.length > 140) { drop(raw, 'too-short-or-long'); return; }
+    // 先截到 4000 字：1MB 的整行卡以前会被整行丢光（命题 0 条）
+    let t = plainText(raw).slice(0, 4000);
+    if (t.length < 5) { drop(raw, 'too-short'); return; }
+    // 身份行太长也要留：截到 140 字，而不是整条扔掉
+    if (t.length > 140) {
+      if (kind === 'identity') t = t.slice(0, 140);
+      else { drop(raw, 'too-long'); return; }
+    }
     if (/^(例如|比如|例子)/.test(t)) { drop(raw, 'example'); return; }
     if (META_RE.test(t)) { drop(raw, 'meta'); return; }
     // `性格：嘴硬=0.9` 是给解析器的指令，不是她的一条人格
@@ -292,6 +384,14 @@ export function lintCard(cardText) {
     /** 命题预览：抽完之后她到底"是谁" */
     preview: units.slice(0, 20).map((u) => `${u.id} [${u.kind}] ${u.text}`),
   };
+  // 手写值认不出的，体检时直接说
+  try {
+    const { hints } = parseTraitHints({}, cardText);
+    const bad = hints.filter((h) => h.value === null);
+    if (bad.length && out && typeof out === 'object') {
+      out.badHints = bad.map((h) => ({ name: h.name, raw: h.raw }));
+    }
+  } catch { /* 忽略 */ }
 }
 
 /**
@@ -301,12 +401,13 @@ export function lintCard(cardText) {
 export function birthFromCard(cardText, { traitsOverride = null } = {}) {
   const auto = extractTraits(cardText);
   const open = extractOpenTraits(cardText, { known: auto });
-  const hinted = applyTraitHints(auto, cardText);
+  const { traits: hinted, hints } = parseTraitHints(auto, cardText);
   return {
     // 已知 12 维 + 她自己长出来的开放维度（同名时以手写覆盖为准）
     traits: { ...auto, ...open, ...hinted, ...(traitsOverride ?? {}) },
     knownTraits: auto,
     openTraits: open,
+    traitHints: hints,
     units: extractUnits(cardText),
   };
 }

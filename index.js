@@ -15,6 +15,19 @@ import { birthFromCard, lintCard, TRAIT_LEXICON } from './core/extract.js';
 import { brief, decay, evolve, shed, weightReport, shellSummary, recentShift, speechProfile } from './core/persona.js';
 import { styleVector, flowLevel, flowName, hashTraits, mulberry32 } from './core/derive.js';
 import { createBody, chooseBody, bodyLine, canDo, hasCapability, CAPABILITY, BODY_KINDS, BODY_PROFILES, recordAction } from './core/body.js';
+import { moodResidue } from './core/clock.js';
+import { expressiveness, expressLine, topicFit } from './core/audience.js';
+import { desireToReply, desireLine } from './core/desire.js';
+import { motivation, behaviorVector, DIMS } from './core/need.js';
+import { pulse as heartbeatPulse, markDone, dropThought, topThought, thoughtLine, boredomGrowth } from './core/heartbeat.js';
+import { makePlan, stepPlan, approveStep, finishPlan } from './lib/plan.mjs';
+import { buildIntent } from './lib/intent.mjs';
+import { recordAttempt, trialStats, rankInKind } from './core/trial.js';
+import { listCapabilities, useBrain } from './lib/capabilities.mjs';
+import { effectiveTaste as appEffectiveTaste } from './core/apps.js';
+import { expectSomething, fulfillSomething, settleExpectations, pendingExpectations, unmetExpectations, expectationLine, expectationMood } from './core/expectation.js';
+import { openThread, closeThread, decayThreads, topThreads, threadLine, pickReasonToSpeak } from './core/threads.js';
+import { emptyHormones, decayHormones, occAppraise, pushHormones, hormonesToPad, tagsFrom, configureHormones, HORMONES } from './core/hormone.js';
 import { emptyMemory, addEpisode, addImagination, recall, settle, retrieve, touchByIds, distillGists, distillUmbrellas, nameFaded, detectRepeat, markImportant, markImportantByTopic, isRepeatNoise, textSimilarity, IMPORTANT_REPEAT, IMPORTANT_WINDOW_DAYS } from './core/memory.js';
 import { addBond, bondDelta, bondOf, bondLine, decayBonds, bondSensitivity, markBondAbsent, clearBondAbsent, bondAbsentOf, ABSENT_MIN_TIER, BOND_TIERS, BOND_MAX } from './core/bond.js';
 import { learnConcept, conceptOf, conceptAnswer, conceptsIn, makeQuestion } from './core/concept.js';
@@ -35,7 +48,7 @@ import {
 import {
   ROOT, loadBrain, saveBrain, appendAudit, readAudit, listBrains,
   setDataDir, setRoleDir, dataDir, roleDir, brainDir, dataDirSource, isDataDirInsidePackage,
-  setEpisodeWindow, episodeWindow, readYear, listYears,
+  setEpisodeWindow, episodeWindow, readYear, listYears, rotateArchive,
 } from './store.js';
 
 const DEFAULT_ID = 'default';
@@ -77,15 +90,30 @@ function logOnce(msg) {
  *   configure({ shadow: true })           影子模式：算但不写人设，全记进 shadow.jsonl
  *   configure({ ttlPolicy: 'off' })       hard(默认) | summarize | archive | off
  *   configure({ moodPolicy: 'host' })     brain | host | blend
+ *
+ * 注：老参数名 ttl / mood 仍然认（配置里两种写法都行）。
  *   configure({ compressDays: 30 })       多少天没人提就压扁
  *   configure({ forgetDays: 90 })         多少天没人提就遗忘
  *   configure({ briefChars: 300 })        「此刻的她」多长（老鱼可以调到 600）
  *   configure({ maxEpisodes: 5000 })      脑里最多存多少条
  */
-export function configure({
-  dataDir: d, roleDir: r, shadow, ttl, mood, briefRules: br,
+export function configure({ id: cfgId = DEFAULT_ID, hormoneMap: hm = null, hormoneHalfLife: hl = null,
+  dataDir: d, roleDir: r, shadow, ttl, mood, ttlPolicy: ttlPolicyIn, moodPolicy: moodPolicyIn, briefRules: br,
   compressDays: cd, forgetDays: fd, briefChars: bc, maxEpisodes: me,
 } = {}) {
+  // 配置里常写 ttlPolicy / moodPolicy，老代码写 ttl / mood —— 两个名字都认
+  if (ttl === undefined && ttlPolicyIn !== undefined) ttl = ttlPolicyIn;
+  if (mood === undefined && moodPolicyIn !== undefined) mood = moodPolicyIn;
+
+  // 激素 → PAD 的映射、各条半衰期：**每条鱼自己的，落盘，留痕**
+  if (hm || hl) {
+    const b = ensureBrain(cfgId);
+    b.persona = b.persona ?? {};
+    if (hm) b.persona.hormoneMap = { ...(b.persona.hormoneMap ?? {}), ...hm };
+    if (hl) b.persona.hormoneHalfLife = { ...(b.persona.hormoneHalfLife ?? {}), ...hl };
+    saveBrain(b);
+    appendAudit(b.id, { kind: 'tune', hormoneMap: hm ?? null, hormoneHalfLife: hl ?? null });
+  }
   if (d) setDataDir(d);
   if (r) setRoleDir(r);
   if (typeof shadow === 'boolean') shadowMode = shadow;
@@ -152,6 +180,34 @@ export function syncMood(id = DEFAULT_ID, pad = [], { policy } = {}) {
   return { ok: true, ignored: false, policy: p, affect: brain.affect };
 }
 
+/**
+ * 卡里写的偏好，抽成口味的**初值**（先验）。
+ *
+ * 以前 memory.taste 只由刷视频的 reaction 累加——
+ * 新鱼头几十次念头跟她的卡毫无关系，用户第一眼就觉得"这不是我的鱼"。
+ */
+function seedTasteFromCard(cardText = '') {
+  const out = {};
+  const lines = String(cardText).split(/\r?\n/);
+  let inPref = false;
+  for (const line of lines) {
+    if (/^#{1,6}\s*(偏好|喜好|喜欢|讨厌|口味)/.test(line)) { inPref = true; continue; }
+    if (/^#{1,6}\s/.test(line)) { inPref = false; continue; }
+    if (!inPref) continue;
+    const t = line.replace(/^[-*+]\s*/, '').trim();
+    if (!t) continue;
+    const neg = /讨厌|不喜欢|反感|受不了/.test(t);
+    // 去掉"喜欢/讨厌"这些词，剩下的短词当口味键
+    const body = t.replace(/^(喜欢|爱看|爱|讨厌|不喜欢|反感|受不了)+/, '').trim();
+    const words = body.split(/[，,、。；;\s]+/).filter((w) => w.length >= 1 && w.length <= 6);
+    for (const w of words) {
+      if (/^(视频|东西|的|了|类|那种|这种)$/.test(w)) continue;
+      out[w] = neg ? -0.3 : 0.3;
+    }
+  }
+  return out;
+}
+
 /** 读角色卡：优先显式名字，否则读 state/current-role.json。 */
 export function resolveRoleCard(roleName) {
   let name = roleName;
@@ -164,6 +220,13 @@ export function resolveRoleCard(roleName) {
     } catch {
       name = null;
     }
+  }
+  // 没写 current-role.json 时别直接放弃：roles/ 里只有一张卡，那就是她
+  if (!name) {
+    try {
+      const md = fs.readdirSync(roleDir()).filter((f) => f.toLowerCase().endsWith('.md'));
+      if (md.length === 1) name = md[0].replace(/\.md$/i, '');
+    } catch { /* 目录都没有 */ }
   }
   if (!name) return null;
   const file = path.join(roleDir(), `${name}.md`);
@@ -212,7 +275,11 @@ export function birth({ id = DEFAULT_ID, relation = 'parent', address = '', card
     if (fs.existsSync(sidecar)) traitsOverride = JSON.parse(fs.readFileSync(sidecar, 'utf8'));
   } catch { traitsOverride = null; }
 
-  const { traits, units, knownTraits, openTraits } = birthFromCard(card.text, { traitsOverride });
+  const { traits, units, knownTraits, openTraits, traitHints } = birthFromCard(card.text, { traitsOverride });
+  const seededTaste = seedTasteFromCard(card.text);
+
+  // 卡里写了「嘴硬=莫名其妙」这种——不能默默丢掉，得让人知道
+  const badHints = (traitHints ?? []).filter((h) => h.value === null);
   // 命题的"最后一次被碰到"从出生算起——不然一条新鱼第一天就开始褪色
   const born = nowMs();
   for (const u of units) { u.lastTouched = born; u.born = born; }
@@ -223,7 +290,11 @@ export function birth({ id = DEFAULT_ID, relation = 'parent', address = '', card
     roleCard: card.name,
     persona: {
       seed: cardName ? `card:${card.name}` : `${roleDir()}/${card.name}.md`,
+      // 卡原文也存一份：用 cardText 出生的鱼没有卡文件，光存名字就永远 lint 不了
+      cardText: card.text,
       traits,
+      // 出厂值：20 年后往回拉的那条锚。没有它，所有的鱼最后长成同一个样子。
+      bornTraits: { ...traits },
       // 已知 12 维（先验）与她自己长出来的维度分开存，方便看"哪些是她的原话"
       knownTraits: knownTraits ?? traits,
       openTraits: openTraits ?? {},
@@ -248,7 +319,7 @@ export function birth({ id = DEFAULT_ID, relation = 'parent', address = '', card
     state: { energy: 0.8, fatigue: 0.2, sleep: 'awake', flow: 1 },
     affect: { p: 0, a: 0, d: 0, mood: '平静' },
     drive: { curiosity: Math.min(1, 0.4 + (traits.好奇 ?? 0.3)), boredom: 0.5, social: 0.6 },
-    memory: emptyMemory(),
+    memory: Object.assign(emptyMemory(), { taste: seededTaste }),
     // 情绪词表：出生时是空的。她没有"委屈"这个词，只有感受。
     vocab: {},
     // 身体：手机 / 平板 / 电脑。没指定就按人设算——好动的摸手机，爱折腾的开电脑。
@@ -267,6 +338,10 @@ export function birth({ id = DEFAULT_ID, relation = 'parent', address = '', card
   brain.self.narrative = `我还是那个${traits.嘴硬 > 0.6 ? '嘴硬' : '爱较真'}的${card.name}`;
   refreshBrief(brain);
 
+  if (badHints.length) {
+    appendAudit(id, { kind: 'trait-hint-unknown', hints: badHints.map((h) => h.name + '=' + h.raw) });
+    logOnce('[brain] 卡里这些手写特质认不出，已忽略：' + badHints.map((h) => h.name + '=' + h.raw).join('、') + '（写数字 0~1 或 高/中/低）');
+  }
   saveBrain(brain);
   appendAudit(id, { kind: 'birth', card: card.name, units: units.length, traits: roundTraits(traits) });
   cache.set(id, brain);
@@ -275,6 +350,7 @@ export function birth({ id = DEFAULT_ID, relation = 'parent', address = '', card
 
 /** 取（或按需出生）。 */
 export function ensureBrain(id = DEFAULT_ID) {
+  try { useBrain(id); } catch { /* 切表失败不影响读脑 */ }
   if (cache.has(id)) return cache.get(id);
   let brain = loadBrain(id);
   if (!brain) brain = birth({ id });
@@ -305,9 +381,9 @@ export function getBrief(id = DEFAULT_ID) {
  * sections 可选：persona / flow / body / mood / memory / search
  * budget 是**总字数上限**，超了就从低优先级的段开始砍（persona 保底不砍）。
  */
-export const WAKE_SECTIONS = ['persona', 'self', 'relation', 'bond', 'concept', 'flow', 'body', 'mood', 'recent', 'memory', 'search'];
+export const WAKE_SECTIONS = ['persona', 'self', 'desire', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'bond', 'concept', 'flow', 'body', 'mood', 'recent', 'memory', 'search'];
 /** 预算不够时的砍法：越靠后越先砍 */
-const WAKE_PRIORITY = ['persona', 'self', 'relation', 'concept', 'bond', 'mood', 'recent', 'flow', 'memory', 'body', 'search'];
+const WAKE_PRIORITY = ['persona', 'self', 'desire', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'concept', 'bond', 'mood', 'recent', 'flow', 'memory', 'body', 'search'];
 
 export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   const brain = ensureBrain(id);
@@ -321,7 +397,23 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   const level = flowLevel(brain.state, { boredom: brain.drive.boredom });
   brain.state.flow = level;
 
-  const seg = { persona: `【此刻的她】${brain.persona.brief}` };
+  // 她想要但还没拿到的东西——要过就该被看见
+  const wants = (brain.memory?.wants ?? []).filter((w) => !w.approved).slice(0, 3);
+
+  const briefText = String(brain.persona.brief ?? '').trim();
+  const seg = briefText
+    ? { persona: `【此刻的她】${briefText}` }
+    : { persona: '【此刻的她】还没长出像样的性子——多聊几次，或者把卡写具体一点。' };
+
+  if (wants.length) {
+    seg.wants = '【想要的】' + wants.map((w) => `${w.name}（要了 ${w.count} 次${w.why ? `：${w.why}` : ''}）`).join('；');
+  }
+
+  const expLine = expectationLine(brain.memory, nowMs());
+  if (expLine) seg.expect = '【等着】' + expLine;
+
+  const thLine = threadLine(brain.memory, { limit: 2 });
+  if (thLine) seg.threads = '【惦记】' + thLine;
 
   // 「我是谁」——会跟着经历长的那一句
   const nar = brain.self?.narrativeText ?? brain.self?.narrative;
@@ -357,6 +449,78 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   }
 
   const cue = eventOrCue?.who !== undefined ? eventOrCue : toCue(eventOrCue);
+
+  // B 层：心情后面跟一句"因为什么" —— 只有真有事的时候才有
+  try {
+    const causes = Array.isArray(brain.meta?.causes) ? brain.meta.causes : [];
+    const last = causes.filter((c) => !c.reappraise).slice(-1)[0];
+    if (last && (mood && mood !== '平静')) {
+      const mins = Math.max(0, Math.round((nowMs() - Number(last.at ?? nowMs())) / 60000));
+      const when = mins < 1 ? '刚刚' : mins < 60 ? mins + ' 分钟前' : Math.round(mins / 60) + ' 小时前';
+      const who = last.who || '有人';
+      const what = String(last.what ?? '').slice(0, 20);
+      seg.mood = (seg.mood ?? '【心情】' + mood) + `（${when}${who}说「${what}」）`;
+    }
+  } catch (e) { logOnce('[brain] 心事拼装失败（已忽略）：' + (e?.message ?? e)); }
+
+  // 没人叫她的时候，她自己想干点什么
+  try {
+    const caps = listCapabilities ? listCapabilities() : [];
+    if (caps.length) {
+      const m = motivation({
+        traits: brain.persona.traits,
+        affect: brain.affect,
+        drive: brain.drive,
+        scene: cue?.scene || brain.drive?.scene || 'idle',
+        memory: brain.memory,
+        capabilities: caps,
+      });
+      if (m.want) seg.hunger = '【想做】' + m.note;
+    }
+  } catch (e) { logOnce('[brain] 动机算失败（已忽略）：' + (e?.message ?? e)); }
+
+  // 她自己冒出来的念头（比【想做】更具体：是她真的想了一会儿的）
+  try {
+    const tLine = thoughtLine(brain.mind, nowMs());
+    if (tLine) seg.thought = '【念头】' + tLine;
+  } catch (e) { logOnce('[brain] 念头读失败（已忽略）：' + (e?.message ?? e)); }
+
+
+
+  // 第一层：这条消息她到底想不想回
+  let desire = null;
+  try {
+    const sender = cue?.who ?? cue?.sender ?? '';
+    desire = desireToReply({
+      traits: brain.persona.traits,
+      affect: brain.affect,
+      memory: brain.memory,
+      text: cue?.text ?? '',
+      sender,
+      audience: cue?.audience ?? 'group',
+      isAtMe: Boolean(cue?.isAtMe),
+      relation: brain.relation,
+      bond: sender ? bondOf(brain.memory, sender) : null,
+    });
+    const dLine = desireLine(desire);
+    if (dLine) seg.desire = '【意愿】' + dLine;
+  } catch (e) { logOnce('[brain] 意愿算失败（已忽略）：' + (e?.message ?? e)); }
+
+  // 这会儿愿意说多少——**情绪 + 话题 + 场合一起算**，不是按场景定死
+  let voice = null;
+  try {
+    voice = expressiveness({
+      traits: brain.persona.traits,
+      affect: brain.affect,
+      audience: cue?.audience ?? 'group',
+      memory: brain.memory,
+      text: cue?.text ?? '',
+    });
+    const vLine = expressLine(voice);
+    if (vLine) seg.voice = '【这会儿】' + vLine;
+  } catch (e) { logOnce('[brain] 表达倾向算失败（已忽略）：' + (e?.message ?? e)); }
+
+
 
   // 概念：这次聊到的东西她到底懂不懂
   const cs = conceptsIn(brain.memory, cue?.text ?? '');
@@ -570,7 +734,7 @@ export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
     const reactionN = typeof rawReaction === 'number'
       ? rawReaction
       : (REACTION_SCORE[String(rawReaction ?? '')] ?? (Number(rawReaction) || 0));
-    const { traits: nextTraits, delta } = nudgeTraits(brain.persona.traits, ev.category ?? ev.app ?? '', reactionN);
+    const { traits: nextTraits, delta } = nudgeTraits(brain.persona.traits, ev.category ?? ev.kind ?? ev.app ?? '', reactionN);
       if (Object.keys(delta).length) {
         brain.persona.traits = nextTraits;
         brain.self.style = styleVector(nextTraits);
@@ -579,6 +743,21 @@ export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
       }
     }
   }
+
+  // 有人来了就不无聊了
+  try {
+    brain.drive = brain.drive ?? {};
+    brain.drive.boredom = Math.max(0, Number(brain.drive.boredom ?? 0) - 0.25);
+    brain.drive.lastActive = at;
+  } catch { /* 忽略 */ }
+
+  // 暗号：她对这句话有反应（星图彩蛋的开关）
+  try {
+    if (String(ev?.text ?? ev?.what ?? '').includes('超级大肥鱼星图')) {
+      brain.meta = brain.meta ?? {};
+      brain.meta.starMap = { unlocked: true, at: Date.now() };
+    }
+  } catch { /* 忽略 */ }
 
   // 关系记忆：互动次数
   const who = ev.who ?? ev.sender;
@@ -704,19 +883,49 @@ export function settleBrain(id = DEFAULT_ID, now = nowMs()) {
 
     // 原文一律留档：压扁的和遗忘的都写进 archive.jsonl
     if (archived.length) {
-      try {
-        fs.appendFileSync(
-          path.join(brainDir(id), 'archive.jsonl'),
-          `${archived.map((x) => JSON.stringify(x)).join('\n')}\n`,
-          'utf8',
-        );
-      } catch (e) {
-        logOnce(`[brain] 归档写入失败（已忽略）：${e?.message ?? e}`);
-      }
+      appendArchive(id, archived);
     }
     if (brain.memory.forgotten.length > 500) {
       brain.memory.forgotten = brain.memory.forgotten.slice(-500);
     }
+
+    // 无聊会涨：没人找她、也没事干，它就往上爬（爬满就"闲得发慌"）
+    try {
+      const daysSince = Math.max(0, (now - (Number(brain.drive?.lastActive) || now)) / 86400000);
+      brain.drive = brain.drive ?? {};
+      brain.drive.boredom = Math.min(1, Number(brain.drive.boredom ?? 0) + 0.15 * Math.min(daysSince, 7));
+    } catch { /* 算不动就算了 */ }
+
+    // 回拉：长期漂移会往极值跑（嘴硬→0、活泼→0），20 年后每条鱼都变一样。
+    // 往她自己的出厂值拉，不是往 0.5 拉——那样会变成同一种人。
+    try {
+      const born = brain.persona?.bornTraits;
+      if (born) {
+        const days = Math.max(0, (now - (Number(brain.persona.lastPullAt) || now)) / 86400000);
+        if (days > 0) {
+          const k = 1 - Math.exp(-Math.min(days, 365) / 240);
+          for (const key of Object.keys(born)) {
+            const cur = Number(brain.persona.traits[key] ?? born[key]);
+            brain.persona.traits[key] = Number((cur + (born[key] - cur) * k).toFixed(4));
+          }
+          brain.persona.lastPullAt = now;
+        }
+      }
+    } catch { /* 拉不动就算了 */ }
+
+    // 落空：到了日子还没兑现的，算"凉"——不是被骂那种难过，是慢慢凉
+    try {
+      const missed = settleExpectations(brain.memory, now);
+      for (const m of missed) {
+        const mood = expectationMood((brain.memory.expectations ?? []).filter((e) => e.unmet).length);
+        if (mood) {
+          const r = emotion.feel({ event: mood, traits: brain.persona.traits, state: brain.state, vocab: brain.vocab });
+          brain.affect = { ...(brain.affect ?? {}), p: r.pad[0], a: r.pad[1], d: r.pad[2], mood: r.label.kind === 'word' ? r.label.word : '说不上来', at: now };
+        }
+        appendAudit(id, { kind: 'unmet', who: m.who, what: m.what, waitedDays: m.waitedDays });
+      }
+      decayThreads(brain.memory, now);
+    } catch (e) { logOnce('[brain] 落空结算失败（已忽略）：' + (e?.message ?? e)); }
 
     // 提炼纲和伞：细节会烂，但"我认识他""这事发生过""我上过学"不能跟着烂
     try {
@@ -883,18 +1092,95 @@ export function tryBody(id = DEFAULT_ID, action = {}) {
  * @param {object} event { valence:-1~1, intensity:0~1, what?, who? }
  * @param {object} [opts] { blend=0.65 } 新情绪占多少，剩下的是余温
  */
-export function feel(id = DEFAULT_ID, event = {}, { blend = 0.65 } = {}) {
+
+/**
+ * A 层：前因。
+ *
+ * 以前只知道"皮质醇偏高"，不知道"因为谁说了什么"。
+ * 这里把每次 feel 的判断和结果留一条，只留最近 5 条。
+ */
+export function feel(id = DEFAULT_ID, event = {}, opts = {}) {
+  const r = feelInner(id, event, opts);
+  try {
+    const brain = ensureBrain(id);
+    const b = brain.meta ?? {};
+    brain.meta = b;
+    b.causes = Array.isArray(b.causes) ? b.causes : [];
+    b.causes.push({
+      at: Date.now(),
+      who: String(event?.who ?? event?.sender ?? ''),
+      what: String(event?.what ?? event?.text ?? '').slice(0, 60),
+      expectation: event?.expectation === 'ongoing' ? 'ongoing' : 'once',
+      occ: r?.occ ?? null,
+      heard: r?.label ?? r?.mood ?? null,
+      mood: brain.affect?.mood ?? null,
+      pad: [b.p, b.a, b.d],
+    });
+    if (b.causes.length > 5) b.causes = b.causes.slice(-5);
+
+    // B 层：挂到人身上——对谁什么感觉，单独记
+    if (event?.who || event?.sender) {
+      const who = String(event.who ?? event.sender);
+      b.targets = b.targets && typeof b.targets === 'object' ? b.targets : {};
+      const t = b.targets[who] ?? { p: 0.5, hits: 0 };
+      const v = Number(event?.valence ?? 0);
+      const base = t.hits ? Number(t.p) * 0.55 + 0.45 * 0.5 : 0.5;
+      t.p = Number(Math.max(0, Math.min(1, base + v * 0.45)).toFixed(3));
+      t.hits += 1;
+      t.why = String(event?.text ?? event?.what ?? t.why ?? '').slice(0, 40);
+      t.at = Date.now();
+      b.targets[who] = t;
+    }
+    saveBrain(brain);
+  } catch { /* 记不下不影响主流程 */ }
+  return r;
+}
+
+function feelInner(id = DEFAULT_ID, event = {}, { blend = 0.65 } = {}) {
   const brain = ensureBrain(id);
+  // 五条激素先按真实经过时间回落（不需要定时器）
+  const prevAffect = brain.affect ?? {};
+  const elapsedSince = Number(prevAffect.at ?? brain.meta?.lastFeel?.at ?? 0);
+  const halfLife = brain.persona?.hormoneHalfLife ?? null;
+  const shelf = decayHormones(prevAffect.h ?? emptyHormones(), elapsedSince ? Date.now() - elapsedSince : 0, { halfLife });
+
+  // OCC 四维评价：事件不直接改情绪，先问"跟我有关吗 / 好坏 / 我扛不扛得住 / 怪谁"
+  // C：这件事"还会不会再来"
+  //   一次性（被路人骂）  → 快涨快退
+  //   持续（周五要交东西）→ 同一件事天天压着，强度更高，退得更慢
+  const ongoing = event?.expectation === 'ongoing';
+  const occEvent = ongoing ? { ...event, stake: Math.min(1, (Number(event?.stake) || 0.5) * 1.5) } : event;
+  const occ = occAppraise({ event: occEvent, traits: brain.persona.traits, state: brain.state, hormones: shelf });
+
+  // 推动激素
+  const pushed = pushHormones(shelf, occ, { traits: brain.persona.traits, event });
+
+  // 激素 → PAD（我们的三根轴没变，只是底换了）
+  const padFromH = hormonesToPad(pushed.hormones, { traits: brain.persona.traits, map: brain.persona?.hormoneMap ?? null });
   const r = emotion.feel({
-    event,
+    event: { ...event, valence: padFromH[0], intensity: Math.max(0.15, occ.relevance * Math.abs(occ.stake)) },
     traits: brain.persona.traits,
     state: brain.state,
     vocab: brain.vocab,
   });
+  // 记下这一轮的评价和激素，供下次衰减
+  r.occ = occ; r.hormones = pushed.hormones; r.hormoneDelta = pushed.delta;
 
-  // 情绪有余温：新感受占 65%，上一次剩 35%。
-  // 否则每件事都把心情冲成新的，人会像开关而不是像有情绪惯性的活物。
-  const k = Math.max(0, Math.min(1, Number(blend)));
+  // 情绪有余温——但**按真实经过的时间**算，不是固定 35%。
+  //
+  //   1 分钟前刚被骂 → 余温还在，这次的话冲不动她
+  //   3 小时前      → 一半
+  //   一天前        → 基本是新的
+  //
+  // 这就是"体液"那种感觉：浓度自己会降，不需要谁定时来清。
+  const prevAt = Number(brain.affect?.at ?? brain.meta?.lastFeel?.at ?? 0);
+  const elapsed = prevAt ? Math.max(0, Date.now() - prevAt) : 0;
+  const residue = prevAt ? moodResidue(elapsed) : 0.35;
+  // 但每件事至少还要能推动她 15%：否则连着挨骂会一点反应都没有
+  //
+  // 有激素层之后，惯性已经在激素上了（CORT 半衰期 4 小时），
+  // 这里再混一次就是"双重惯性"——被夸了还一点不动。所以有激素就全信激素。
+  const k = brain.affect?.h ? 1 : Math.max(0.15, Math.min(0.95, 1 - residue));
 
   // 双源仲裁：宿主说了算时，只算不写——免得两套情绪系统互相覆盖
   if (moodPolicy === 'host') {
@@ -917,8 +1203,13 @@ export function feel(id = DEFAULT_ID, event = {}, { blend = 0.65 } = {}) {
     d: mix(r.pad[2], prev.d),
     // 名字按**这次**的感受叫：旧的余温不该拖住命名
     mood: r.label.kind === 'word' ? r.label.word : (r.label.kind === 'variant' ? `${r.label.word}（变体）` : '说不上来'),
-    // 余温多少，方便调试时看"她还没缓过来"
-    carryover: Number((1 - effBlend).toFixed(2)),
+    // 余温多少，方便调试时看"她还没缓过来"；at 给下次算间隔用
+    carryover: Number(residue.toFixed(2)),
+    at: Date.now(),
+    // 体液层：三个数说不清的"为什么"，在五条曲线上
+    h: r.hormones ?? prevAffect.h ?? null,
+    tags: tagsFrom(r.hormones ?? prevAffect.h ?? null),
+    occ: r.occ ?? null,
     moodSource: moodPolicy,
   };
   brain.meta.lastFeel = { at: Date.now(), pad: r.pad, blended: [brain.affect.p, brain.affect.a, brain.affect.d], label: r.label, stage: r.stage, text: r.text, applied: true };
@@ -1430,6 +1721,21 @@ export function migrateMemory(id = DEFAULT_ID, { text = '', format = 'jsonl', dr
   return { ok: true, dryRun: false, report, imported: r.imported, total: r.total };
 }
 
+/**
+ * 往 archive.jsonl 追加一批，然后检查要不要压包。
+ *
+ * 归档只增不减——20 年单条就到 1.5 MB，50 万条会堆到几百 GB。
+ * 1.6.6 就写了"超 5MB 压 gz"，但一直只接在 audit 上，没接到 archive。
+ */
+function appendArchive(id, rows) {
+  if (!Array.isArray(rows) || !rows.length) return;
+  const file = path.join(brainDir(id), 'archive.jsonl');
+  try {
+    fs.appendFileSync(file, rows.map((x) => JSON.stringify(x)).join('\n') + '\n', 'utf8');
+    rotateArchive(file);
+  } catch { /* 写不进就下次再说 */ }
+}
+
 /** 读归档（过期但没丢的那些） */
 export function readArchive(id = DEFAULT_ID, limit = 20) {
   const file = path.join(brainDir(id), 'archive.jsonl');
@@ -1464,15 +1770,7 @@ function enforceCapacity(brain) {
     if (card) { addCard(brain.memory, card); cards += 1; }
   }
 
-  try {
-    fs.appendFileSync(
-      path.join(brainDir(brain.id), 'archive.jsonl'),
-      `${oldest.map((x) => JSON.stringify({ ...x, archiveReason: 'capacity' })).join('\n')}\n`,
-      'utf8',
-    );
-  } catch (e) {
-    logOnce(`[brain] 容量归档失败（已忽略）：${e?.message ?? e}`);
-  }
+  appendArchive(brain.id, oldest.map((x) => ({ ...x, archiveReason: 'capacity' })));
   brain.memory.episodes = eps.slice(take);
   appendAudit(brain.id, { kind: 'capacity', compacted: take, cards });
   return { compacted: take, cards };
@@ -1963,6 +2261,11 @@ export function clearAbsentFor(id = DEFAULT_ID, who = '') {
  * 升级不该让一条活了几年的鱼突然失语，所以这里全部兜住。
  */
 function normalizeBrain(brain) {
+  // 老档没有出厂值：拿现在的当作锚（越早补越准，但总比没有好）
+  if (brain?.persona && !brain.persona.bornTraits) {
+    brain.persona.bornTraits = { ...(brain.persona.knownTraits ?? brain.persona.traits ?? {}) };
+    brain.persona.lastPullAt = Date.now();
+  }
   if (!brain || typeof brain !== 'object') return brain;
   const M = emptyMemory();
   brain.memory = { ...M, ...(brain.memory ?? {}) };
@@ -2050,7 +2353,646 @@ export async function speak(id = DEFAULT_ID, event = {}, { mouth = null, section
   return { ok: true, text: r.text, state, model: r.model ?? null, usage: r.usage ?? null };
 }
 
+/**
+ * 她为什么是这个情绪——分三层说。
+ *
+ * 小云提醒过：**能解释自己的东西也更难糊弄。**
+ * 所以默认只说人话；要细节才往下挖。
+ *
+ * @param {number} depth 0 = 一句人话；1 = 带上原因；2 = 带数字
+ */
+export function explainMood(id = DEFAULT_ID, { depth = 0 } = {}) {
+  const brain = ensureBrain(id);
+  const a = brain.affect ?? {};
+  const h = a.h ?? emptyHormones();
+  const tags = a.tags ?? [];
+  const word = a.mood ?? '说不上来';
+
+  const base = word + (tags.length && !tags.includes(word) ? `（还有点${tags.filter((t) => t !== word).join('、')}）` : '');
+  if (depth <= 0) return base;
+
+  // 找出偏离基准最多的那条
+  const dev = Object.keys(HORMONES)
+    .map((k) => ({ k, name: HORMONES[k].name, d: h[k] - HORMONES[k].base, half: HORMONES[k].halfLifeHours }))
+    .sort((x, y) => Math.abs(y.d) - Math.abs(x.d))[0];
+
+  if (depth === 1) {
+    if (!dev || Math.abs(dev.d) < 6) return `${base}，没什么特别的原因`;
+    const dir = dev.d > 0 ? '偏高' : '偏低';
+    return `${base}，主要是${dev.name}${dir}（大概 ${dev.half} 小时才退）`;
+  }
+
+  return JSON.stringify({
+    mood: word,
+    tags,
+    pad: { p: a.p, a: a.a, d: a.d },
+    hormones: h,
+    occ: a.occ ?? null,
+  });
+}
+
+/**
+ * 她开口要一样东西。
+ *
+ * 这是她最核心的自由：**可以要，而且要了会记得。**
+ * 要不到不是失败——是她的一段经历。
+ */
+export function wantCapability(id = DEFAULT_ID, name = '', { why = '' } = {}) {
+  const brain = ensureBrain(id);
+  const n = String(name ?? '').trim();
+  if (!n) return { ok: false, reason: '要说明想要什么' };
+  brain.memory.wants = Array.isArray(brain.memory.wants) ? brain.memory.wants : [];
+
+  const found = brain.memory.wants.find((w) => w.name === n);
+  if (found) {
+    found.count += 1;
+    found.lastAsk = nowMs();
+    if (why) found.why = String(why).slice(0, 80);
+  } else {
+    brain.memory.wants.push({
+      name: n,
+      why: String(why ?? '').slice(0, 80),
+      count: 1,
+      firstAsk: nowMs(),
+      lastAsk: nowMs(),
+      approved: false,
+    });
+  }
+  saveBrain(brain);
+  const it = brain.memory.wants.find((w) => w.name === n);
+  appendAudit(id, { kind: 'want', name: n, why: it.why, count: it.count });
+  return { ok: true, name: n, count: it.count, approved: it.approved };
+}
+
+/** 她还想要哪些东西（按要的次数排） */
+export function listWants(id = DEFAULT_ID) {
+  const brain = ensureBrain(id);
+  const wants = Array.isArray(brain.memory.wants) ? brain.memory.wants : [];
+  return [...wants].sort((a, b) => b.count - a.count);
+}
+
+/**
+ * 宿主批准她要的东西。
+ * **批准只是"我同意"，真正接上还是宿主的代码去接。**
+ */
+export function approveWant(id = DEFAULT_ID, name = '') {
+  const brain = ensureBrain(id);
+  const n = String(name ?? '').trim();
+  const it = (brain.memory.wants ?? []).find((w) => w.name === n);
+  if (!it) return { ok: false, reason: '她没要过这个' };
+  it.approved = true;
+  it.approvedAt = nowMs();
+  saveBrain(brain);
+  appendAudit(id, { kind: 'want-approved', name: n });
+  return { ok: true, name: n };
+}
+
+/** 她期待一件事（谁答应了她什么） */
+export function expectFrom(id = DEFAULT_ID, { who = '', what = '', dueAt = 0, waitDays = 3 } = {}) {
+  const brain = ensureBrain(id);
+  const e = expectSomething(brain.memory, { who, what, dueAt, waitDays, at: nowMs() });
+  if (!e) return { ok: false, reason: '要说明期待什么' };
+  saveBrain(brain);
+  appendAudit(id, { kind: 'expect', who, what });
+  return { ok: true, ...e };
+}
+
+/** 兑现了 */
+export function fulfillFrom(id = DEFAULT_ID, { who = '', what = '' } = {}) {
+  const brain = ensureBrain(id);
+  const e = fulfillSomething(brain.memory, { who, what });
+  if (!e) return { ok: false, reason: '没有对应的期待' };
+  saveBrain(brain);
+  return { ok: true, who: e.who, what: e.what };
+}
+
+/** 她惦记上一件事 */
+export function thinkAbout(id = DEFAULT_ID, { topic = '', who = '', weight = 0.5 } = {}) {
+  const brain = ensureBrain(id);
+  const t = openThread(brain.memory, { topic, who, weight, at: nowMs() });
+  if (!t) return { ok: false, reason: '要说明惦记什么' };
+  saveBrain(brain);
+  return { ok: true, topic: t.topic, weight: t.weight, thinkCount: t.thinkCount };
+}
+
+/** 了结了 */
+export function settleThread(id = DEFAULT_ID, { topic = '' } = {}) {
+  const brain = ensureBrain(id);
+  const t = closeThread(brain.memory, topic, { at: nowMs() });
+  if (!t) return { ok: false, reason: '没在惦记这件事' };
+  saveBrain(brain);
+  appendAudit(id, { kind: 'thread-closed', topic: t.topic });
+  return { ok: true, topic: t.topic };
+}
+
+/** 她心里现在挂着什么 */
+export function mindOf(id = DEFAULT_ID) {
+  const brain = ensureBrain(id);
+  return {
+    expecting: pendingExpectations(brain.memory, nowMs()),
+    unmet: unmetExpectations(brain.memory, { limit: 5 }),
+    threads: topThreads(brain.memory, { limit: 5 }),
+    reasonToSpeak: pickReasonToSpeak(brain.memory),
+  };
+}
+
+/** 这会儿她愿意说多少（情绪 + 话题 + 场合一起算） */
+export function howWouldSheSpeak(id = DEFAULT_ID, { audience = 'group', text = '' } = {}) {
+  const brain = ensureBrain(id);
+  return expressiveness({
+    traits: brain.persona.traits,
+    affect: brain.affect,
+    audience,
+    memory: brain.memory,
+    text,
+  });
+}
+
+/**
+ * 这条消息她愿不愿意回（第一层决策）。
+ * @param {object} cue { who, text, audience, isAtMe }
+ */
+export function willSheReply(id = DEFAULT_ID, cue = {}) {
+  const brain = ensureBrain(id);
+  const sender = cue?.who ?? cue?.sender ?? '';
+  return desireToReply({
+    traits: brain.persona.traits,
+    affect: brain.affect,
+    memory: brain.memory,
+    text: cue?.text ?? '',
+    sender,
+    audience: cue?.audience ?? 'group',
+    isAtMe: Boolean(cue?.isAtMe),
+    relation: brain.relation,
+    bond: sender ? bondOf(brain.memory, sender) : null,
+  });
+}
+
+/**
+ * 她这会儿想干什么（没人叫她的时候）。
+ *
+ * 链条：场景 + 状态 → 需求 → 手里有什么工具能满足 → 该用哪个
+ */
+export function whatDoYouWant(id = DEFAULT_ID, { scene = 'idle' } = {}) {
+  const brain = ensureBrain(id);
+  const caps = listCapabilities ? listCapabilities() : [];
+  return motivation({
+    traits: brain.persona.traits,
+    affect: brain.affect,
+    drive: brain.drive,
+    scene: scene || brain.drive?.scene || 'idle',
+    memory: brain.memory,
+    capabilities: caps,
+  });
+}
+
+/**
+ * 她刷完一段，把"看到了什么、什么反应"记进去。
+ *
+ * 这一步是闭环的最后一环：
+ *   whatDoYouWant → 宿主去开 App → 刷到东西 → **browseAndRecord** → 口味/人设微调 → 下次不同
+ *
+ * @param {object} o { app, kind, reaction, title, minutes }
+ */
+export function browseAndRecord(id = DEFAULT_ID, { app = '', kind = '', reaction = 0, title = '', minutes = 0 } = {}) {
+  if (!app) return { ok: false, reason: '要说明在哪个 app' };
+  const r = observe(id, {
+    text: title || (kind ? `看了${kind}` : '刷了会儿'),
+    app,
+    kind: kind || undefined,
+    category: kind || undefined,
+    reaction: Number(reaction) || 0,
+    minutes: Number(minutes) || 0,
+  });
+  const brain = ensureBrain(id);
+  return {
+    ok: true,
+    traitDelta: r?.delta ?? {},
+    taste: appEffectiveTaste(brain.memory ?? {}, app, brain.persona.traits ?? {}),
+  };
+}
+
+/**
+ * 心跳：每隔一阵问一次"你现在想干什么"。
+ *
+ * 有念头就记下来，没有就什么都不做——
+ * **宿主只要每 10 分钟调一次，念头就会自己冒出来。**
+ */
+export function pulse(id = DEFAULT_ID, { scene = '', now = Date.now() } = {}) {
+  const brain = ensureBrain(id);
+  brain.mind = brain.mind ?? {};
+  brain.drive = brain.drive ?? {};
+
+  // 两帧之间无聊会涨（心跳就是时钟）
+  brain.drive.boredom = Math.min(1, Number(brain.drive.boredom ?? 0) + boredomGrowth({ ...brain.drive, lastPulseAt: brain.mind.lastPulseAt }, now));
+  brain.mind.lastPulseAt = now;
+
+  const m = motivation({
+    traits: brain.persona.traits,
+    affect: brain.affect,
+    drive: brain.drive,
+    scene: scene || brain.drive.scene || 'idle',
+    memory: brain.memory,
+    capabilities: listCapabilities(),
+  });
+
+  const wantCount = (brain.memory?.wants ?? []).filter((w) => !w.approved).length;
+  const r = heartbeatPulse({
+    mind: brain.mind,
+    drive: brain.drive,
+    want: m.want,
+    topDim: Number(m.top?.[0]?.value ?? 0),
+    wantsCount: wantCount,
+    now,
+  });
+  if (r.pulsed) appendAudit(id, { kind: 'pulse', thought: r.thought.thought, intensity: Number(r.thought.intensity.toFixed(2)) });
+  saveBrain(brain);
+  // 出口：念头本身就是"思维"，转成意图交给宿主；
+  // 手接没接由宿主决定——没接就只是"想"。
+  let dispatch = null;
+  if (r.pulsed && r.thought) {
+    const hasHand = Boolean(listCapabilities().find((c) => c.name === r.thought.tool));
+    dispatch = {
+      tool: r.thought.tool,
+      why: r.thought.why,
+      thought: r.thought.thought,
+      hasHand,
+      note: hasHand ? '手接上了，可以去做' : '没有这只手，只能想',
+    };
+  }
+
+  return {
+    ...r,
+    dispatch,
+    want: m.want ?? null,
+    boredom: Number(brain.drive.boredom.toFixed(2)),
+    thoughtLine: thoughtLine(brain.mind, now),
+  };
+}
+
+/** 她心里的念头 */
+export function canActNow(id = DEFAULT_ID) {
+  const brain = ensureBrain(id);
+  const top = topThought(brain.mind, nowMs());
+  if (!top) return { ok: false, text: '这会儿没有非干不可的念头。' };
+  if (top.weight < 0.55) return { ok: false, text: '念头还不够强（' + Number(top.weight).toFixed(2) + '）。' };
+  return { ok: true, dim: top.dim ?? '', weight: top.weight, why: top.why ?? '' };
+}
+
+export function thoughts(id = DEFAULT_ID, { now = Date.now() } = {}) {
+  const brain = ensureBrain(id);
+  const top = topThought(brain.mind, now);
+  return { top, line: thoughtLine(brain.mind, now), all: (brain.mind?.thoughts ?? []).filter((t) => !t.done && !t.dropped) };
+}
+
+/** 去做了 */
+export function thoughtDone(id = DEFAULT_ID, thoughtId = '', { now = Date.now() } = {}) {
+  const brain = ensureBrain(id);
+  const ok = markDone(brain.mind, thoughtId, now);
+  if (ok) saveBrain(brain);
+  return { ok };
+}
+
+/** 想了想，又不想了 */
+export function thoughtDropped(id = DEFAULT_ID, thoughtId = '', { now = Date.now() } = {}) {
+  const brain = ensureBrain(id);
+  const ok = dropThought(brain.mind, thoughtId, now);
+  if (ok) saveBrain(brain);
+  return { ok };
+}
+
+/**
+ * 试完一次，记下来她学到什么。
+ *
+ * 闪购 13、京东 15、美团 10 —— 记过几次，下次她就知道去美团。
+ *
+ * @param {object} o { kind, app, ok, price, detail }
+ */
+export function trialResult(id = DEFAULT_ID, { kind = '', app = '', ok = true, price = 0, detail = '' } = {}) {
+  if (!kind || !app) return { ok: false, reason: '要说清是哪类、哪个软件' };
+  const brain = ensureBrain(id);
+  const t = recordAttempt(brain.memory, { kind, app, ok, price, detail, at: nowMs() });
+  saveBrain(brain);
+  appendAudit(id, { kind: 'trial', cat: kind, app, ok, price: Number(price) || 0 });
+  return { ok: true, stats: trialStats(brain.memory, { kind, app }), key: `${kind}:${app}`, tries: t?.tries ?? 0 };
+}
+
+/** 同类里现在谁更值得用 */
+export function compareInKind(id = DEFAULT_ID, kind = '', apps = []) {
+  const brain = ensureBrain(id);
+  const list = apps.map((a) => ({ tool: a }));
+  return rankInKind({ kind, apps: list, memory: brain.memory }).map((x) => ({
+    tool: x.tool, ev: x.ev, tried: x.tried, successRate: x.successRate, avgPrice: x.avgPrice, reason: x.reason,
+  }));
+}
+
+/**
+ * 计划：存进脑里，不放在工具模块的 Map 里。
+ *
+ * 放 Map 里的后果有两个：边车调不到、进程一重启就全丢。
+ */
+export function startPlan(id = DEFAULT_ID, { goal = '', platform = '', maxSteps = 8 } = {}) {
+  const b = ensureBrain(id);
+  const r = makePlan(b, { goal, platform, maxSteps });
+  if (!r.ok) return r;
+  b.plans = b.plans ?? {};
+  b.plans[r.plan.id] = r.plan;
+  saveBrain(b);
+  const first = stepPlan(r.plan, {});
+  return { ok: true, planId: r.plan.id, text: r.text + '\n' + first.text, step: first.step ?? null, needsApproval: Boolean(first.needsApproval) };
+}
+
+export function nextPlan(id = DEFAULT_ID, planId = '', { ok = true, result = '' } = {}) {
+  const b = ensureBrain(id);
+  const p = b.plans?.[planId];
+  if (!p) return { ok: false, code: 'E_NO_PLAN', text: '没有这个计划 id' };
+  const r = stepPlan(p, { ok, result });
+  if (r.done) {
+    const ev = finishPlan(p, { outcome: result });
+    if (ev) observe(id, ev);
+    delete b.plans[planId];
+  }
+  saveBrain(b);
+  return { ok: true, text: r.text, done: Boolean(r.done), step: r.step ?? null, needsApproval: Boolean(r.needsApproval) };
+}
+
+export function approvePlanStep(id = DEFAULT_ID, planId = '', { index = -1, all = false } = {}) {
+  const b = ensureBrain(id);
+  const p = b.plans?.[planId];
+  if (!p) return { ok: false, code: 'E_NO_PLAN', text: '没有这个计划 id' };
+  const r = approveStep(p, all ? -1 : index);
+  saveBrain(b);
+  return r;
+}
+
+export function finishPlanFor(id = DEFAULT_ID, planId = '', { outcome = '' } = {}) {
+  const b = ensureBrain(id);
+  const p = b.plans?.[planId];
+  if (!p) return { ok: false, code: 'E_NO_PLAN', text: '没有这个计划 id' };
+  const ev = finishPlan(p, { outcome });
+  if (ev) observe(id, ev);
+  delete b.plans[planId];
+  saveBrain(b);
+  return { ok: true, text: '✔ 记下来了：' + (ev?.what ?? '这一轮') };
+}
+
+export function listPlans(id = DEFAULT_ID) {
+  const b = ensureBrain(id);
+  return { ok: true, planIds: Object.keys(b.plans ?? {}), plans: b.plans ?? {} };
+}
+
+/** 她想做什么：出一份意图，不执行 */
+export function intentOf(id = DEFAULT_ID, { who = '', text = '', platform = '' } = {}) {
+  const b = ensureBrain(id);
+  return buildIntent(b, { who, text, platform });
+}
+
+
+/**
+ * A 层收尾：把"为什么"说出来。
+ *
+ * 以前只能说"皮质醇偏高"，现在能说清楚是哪件事、她怎么判断的。
+ */
+export function whyFeel(id = DEFAULT_ID, { limit = 3 } = {}) {
+  const brain = ensureBrain(id);
+  const causes = Array.isArray(brain.meta?.causes) ? brain.meta.causes.slice(-limit) : [];
+  if (!causes.length) {
+    return { ok: true, text: '她这会儿说不上因为什么。', causes: [] };
+  }
+  const now = Date.now();
+  const ago = (t) => {
+    const m = Math.max(0, Math.round((now - Number(t ?? now)) / 60000));
+    if (m < 1) return '刚刚';
+    if (m < 60) return m + ' 分钟前';
+    const h = Math.round(m / 60);
+    if (h < 24) return h + ' 小时前';
+    return Math.round(h / 24) + ' 天前';
+  };
+  const lines = causes.map((c) => {
+    const occ = c.occ ?? {};
+    const who = c.who || '有人';
+    const what = c.what ? '「' + c.what + '」' : '';
+    const parts = [];
+    if (occ.relevance !== undefined) parts.push('跟她有关 ' + Number(occ.relevance).toFixed(2));
+    if (occ.stake !== undefined) parts.push((Number(occ.stake) >= 0 ? '有点好' : '有点扎') + ' ' + Math.abs(Number(occ.stake)).toFixed(2));
+    if (occ.coping !== undefined) parts.push('她' + (Number(occ.coping) > 0.6 ? '扛得住' : '有点吃力') + ' ' + Number(occ.coping).toFixed(2));
+    if (occ.attribution) parts.push(occ.attribution === 'external' ? '怪对方' : occ.attribution === 'internal' ? '怪自己' : '说不上怪谁');
+    return ago(c.at) + '，' + who + '说' + what + '；她判断：' + parts.join('、') + (c.mood ? '；之后她' + c.mood : '');
+  });
+  return {
+    ok: true,
+    text: lines.join('\n'),
+    causes,
+    now: brain.affect?.mood ?? null,
+  };
+}
+
+
+/**
+ * B 层：她对某个人的感觉（不是整体心情）。
+ *
+ * 整体 PAD 是"今天怎么了"，这个是"对他／她怎么了"。
+ */
+export function moodToward(id = DEFAULT_ID, who = '') {
+  const brain = ensureBrain(id);
+  const t = brain.meta?.targets?.[String(who)];
+  if (!t) return { ok: true, who, p: 0.5, hits: 0, why: '', text: '对他没什么特别的感觉。' };
+  const p = Number(t.p ?? 0.5);
+  const word = p > 0.62 ? '挺喜欢' : p > 0.53 ? '还行' : p > 0.47 ? '说不上' : p > 0.38 ? '有点烦' : '很烦';
+  return { ok: true, who, p, hits: t.hits ?? 0, why: t.why ?? '', text: '对' + who + word + (t.why ? '（' + t.why + '）' : '') };
+}
+
+
+/**
+ * D 层：哄。
+ *
+ * 同一句安慰，主人说和路人说不是一个效果。
+ * 这不改情绪算法，只是给"往下压"加一个系数。
+ *
+ * @param {object} o { who }
+ */
+export function comfort(id = DEFAULT_ID, { who = '' } = {}) {
+  const brain = ensureBrain(id);
+  const sender = String(who ?? '');
+  const isOwner = brain.relation?.address && sender === brain.relation.address;
+  let tier = 'stranger';
+  try {
+    const bd = bondOf(brain.memory, sender);
+    if (bd?.tier) tier = bd.tier;
+  } catch { /* 没有 bond 就当生人 */ }
+
+  // 系数：主人最好哄，熟人次之，生人几乎没用
+  const factor = isOwner ? 2.2
+    : tier === 'family' ? 1.8
+      : tier === 'close' ? 1.4
+        : tier === 'familiar' ? 1.0
+          : tier === 'acquaintance' ? 0.7
+            : 0.5;
+
+  const h = brain.affect?.h ?? {};
+  const before = Number(h.CORT ?? 0);
+  const drop = Math.max(0, before) * Math.min(0.85, 0.18 * factor);
+  if (brain.affect?.h) {
+    brain.affect.h.CORT = Number(Math.max(0, before - drop).toFixed(1));
+    brain.affect.at = Date.now();
+  }
+  saveBrain(brain);
+  appendAudit(id, { kind: 'comfort', who: sender, factor, drop: Number(drop.toFixed(1)) });
+
+  const word = factor >= 1.8 ? '哄得动' : factor >= 1.2 ? '有点用' : factor >= 0.8 ? '效果一般' : '基本没用';
+  return {
+    ok: true,
+    who: sender,
+    factor,
+    before: Number(before.toFixed(1)),
+    after: Number((brain.affect?.h?.CORT ?? 0).toFixed(1)),
+    text: (isOwner ? '主人' : tier === 'stranger' ? '不太熟的人' : tier) + '哄她：' + word,
+  };
+}
+
+
+/**
+ * C 层：重评。
+ *
+ * 人被一件事反复想起时，不是"同样的难过再来一次"，而是会重新评估：
+ * 越想越气，或者想通了。
+ *
+ * 约束：**只能往下压，不能往上加** —— 否则会越想越炸，不像人。
+ *
+ * @param {object} o { who, what, valence }
+ */
+export function reappraise(id = DEFAULT_ID, { who = '', what = '', valence = 0 } = {}) {
+  const brain = ensureBrain(id);
+  const h = brain.affect?.h ?? null;
+  if (!h) return { ok: false, text: '她现在还没什么情绪起伏' };
+
+  // 当前心镜：整体 PAD 越差，重评越容易往坏处想
+  const p = Number(brain.affect?.p ?? 0);
+  const moodDrag = p < -0.3 ? 1.25 : p > 0.3 ? 0.75 : 1;
+  const raw = Number(valence) || -0.3;
+
+  // 只往下压：压多少取决于原本多高
+  const cortBefore = Number(h.CORT ?? 0);
+  const drop = Math.max(0, cortBefore) * Math.min(0.35, 0.12 * moodDrag);
+  h.CORT = Number(Math.max(0, cortBefore - drop).toFixed(1));
+
+  // 记一条重评（给 whyFeel 用）
+  brain.meta = brain.meta ?? {};
+  brain.meta.causes = Array.isArray(brain.meta.causes) ? brain.meta.causes : [];
+  brain.meta.causes.push({
+    at: Date.now(),
+    who: String(who),
+    what: '又想起：' + String(what).slice(0, 40),
+    expectation: 'once',
+    occ: null,
+    mood: brain.affect?.mood ?? null,
+    pad: [brain.affect?.p, brain.affect?.a, brain.affect?.d],
+    reappraise: true,
+  });
+  if (brain.meta.causes.length > 5) brain.meta.causes = brain.meta.causes.slice(-5);
+
+  saveBrain(brain);
+  appendAudit(id, { kind: 'reappraise', who, what: String(what).slice(0, 30), drop: Number(drop.toFixed(1)) });
+  return {
+    ok: true,
+    cortBefore: Number(cortBefore.toFixed(1)),
+    cortAfter: Number(h.CORT.toFixed(1)),
+    text: '又想起「' + String(what).slice(0, 20) + '」，这次没那么难受了（皮质醇 ' + Number(cortBefore.toFixed(1)) + ' → ' + Number(h.CORT.toFixed(1)) + '）',
+  };
+}
+
+
+/**
+ * E 层：性情基线。
+ *
+ * 现在的 PAD 只有"此刻偏离"，没有"她这个人本来偏哪边"。
+ * 敏感高的人基线偏下，活泼高的人基线偏上。
+ */
+export function moodBaseline(id = DEFAULT_ID) {
+  const brain = ensureBrain(id);
+  const t = brain.persona?.traits ?? {};
+  const g = (k, d = 0.5) => Number(t[k] ?? d);
+  const p = Number(((g('活泼') * 0.18) + (g('心软') * 0.06) - (g('敏感') * 0.20) - (g('嘴硬') * 0.06)).toFixed(3));
+  const a = Number(((g('好动') * 0.20) + (g('活泼') * 0.12) - (g('懒') * 0.18)).toFixed(3));
+  const d = Number(((g('自信') * 0.18) + (g('理性') * 0.10) - (g('敏感') * 0.12)).toFixed(3));
+  const desc = p < -0.06 ? '底色偏阴' : p > 0.06 ? '底色偏亮' : '底子平';
+  return { ok: true, baseline: { p, a, d }, desc, text: desc + '（基线 P ' + p.toFixed(2) + ' / A ' + a.toFixed(2) + ' / D ' + d.toFixed(2) + '）' };
+}
+
+
+/**
+ * 星图道具：状态存在脑里，脚本和面板读同一个源。
+ *
+ * 小云指出的问题：2.4.0 把计数挪到脚本私有文件后，
+ * 服务端（面板）根本不知道道具还剩几次——"彩蛋"和"脸"之间唯一的通道被拆了。
+ *
+ * @returns {{used:number, left:number, destroyed:boolean}}
+ */
+export function starMapUse(id = DEFAULT_ID, { max = 3, peek = false } = {}) {
+  const brain = ensureBrain(id);
+  brain.meta = brain.meta ?? {};
+  const st = brain.meta.starMap = brain.meta.starMap ?? { used: 0, destroyed: false };
+  if (!peek) {
+    st.used = Math.min(max, Number(st.used ?? 0) + 1);
+    if (st.used >= max) st.destroyed = true;
+    saveBrain(brain);
+  }
+  return { used: Number(st.used ?? 0), left: Math.max(0, max - Number(st.used ?? 0)), destroyed: st.destroyed === true };
+}
+
+
+/**
+ * A：决定完就干。
+ *
+ * 心跳冒出来的念头，以前只是"说出来"，现在可以直接开成计划。
+ * 找不到对应能力就老实说找不到，不硬凑。
+ */
+export function actOnThought(id = DEFAULT_ID, { dim = '', maxSteps = 6, force = false } = {}) {
+  const brain = ensureBrain(id);
+
+  // 念头不够强就别硬开计划 —— 以前这里和 canActNow 各算各的，0.55 形同虚设
+  if (!force) {
+    const gate = canActNow(id);
+    if (!gate.ok) return { ok: false, code: 'E_THOUGHT_WEAK', text: gate.text, weight: gate.weight ?? 0 };
+  }
+  const caps = listCapabilities();
+  if (!caps.length) return { ok: false, code: 'E_NO_CAPABILITY', text: '宿主还没注册能力。' };
+
+  const dims = brain.need?.dims ?? {};
+  const hint = String(dim || '');
+  const pool = caps.filter((c) => (Array.isArray(c.actions) && c.actions.length) || (Array.isArray(c.steps) && c.steps.length));
+  if (!pool.length) return { ok: false, code: 'E_NO_STEPS', text: '能力都没写 steps/actions，不知道怎么拆。' };
+
+  const scored = pool
+    .map((c) => {
+      const off = c.offers ?? {};
+      const fit = Object.entries(off).reduce((a, [k, v]) => a + (Number(v) || 0) * (Number(dims[k]) || 0), 0);
+      return { c, fit: fit + (hint && String(c.label ?? '').includes(hint) ? 0.3 : 0) };
+    })
+    .sort((a, b) => b.fit - a.fit);
+
+  // 平分（尤其是 offers 全空）时不要永远挑最早注册的那个
+  const topFit = scored[0].fit;
+  const ties = scored.filter((x) => Math.abs(x.fit - topFit) < 1e-9);
+  const pick = ties[Math.floor(Math.random() * ties.length)].c;
+  return startPlan(id, { goal: '想' + (pick.label || pick.name), platform: pick.name, maxSteps });
+}
+
 export function snapshot(id = DEFAULT_ID) {
+  // snapshot 也要给引导（不要让空机器上的人看到一句抛错）
+  try {
+    ensureBrain(id);
+  } catch (e) {
+    if (e?.code === 'E_NO_CARD' || /角色卡/.test(String(e?.message ?? ''))) {
+      return {
+        ok: false,
+        hint: '这台机器上还没有她的卡。先建一张：npx feiyu init（或把卡放到 roles/<名字>.md），再来存档。',
+        error: String(e.message),
+      };
+    }
+    throw e;
+  }
+
   // 崩在宿主里 = 她一句话都发不出来。所以这里一律兜住，给人话。
   // 但"坏档"不是"没卡"：坏档必须喊出来，绝不能当空壳继续跑。
   try {
@@ -2079,6 +3021,18 @@ function snapshotInner(id = DEFAULT_ID) {
   return {
     id: brain.id,
     roleCard: brain.roleCard,
+    cardText: brain.persona.cardText ?? null,
+    // 她现在用的是哪套情绪参数、改没改过——出问题时第一眼看这个
+    voice: (() => {
+      try {
+        return expressiveness({ traits: brain.persona.traits, affect: brain.affect, audience: 'group', memory: brain.memory, text: '' });
+      } catch { return null; }
+    })(),
+    hormoneTuning: {
+      mapSource: brain.persona?.hormoneMap ? 'user' : 'default',
+      map: brain.persona?.hormoneMap ?? null,
+      halfLife: brain.persona?.hormoneHalfLife ?? null,
+    },
     born: brain.born,
     traits: roundTraits(brain.persona.traits),
     style: Object.fromEntries(Object.entries(brain.self.style).map(([k, v]) => [k, Number(v.toFixed(3))])),

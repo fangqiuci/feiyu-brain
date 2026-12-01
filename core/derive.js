@@ -71,7 +71,13 @@ export function styleVector(traits) {
   const custom = openVals.length ? Math.min(1, openVals.reduce((a, b) => a + b, 0) / openVals.length) : 0;
   const vec = norm({ aware, denial, fixed, naive });
   // 只有真的长出开放维度才挂这一项——否则会破坏"Σ4 = 1"的不变量
-  if (custom > 0) vec.custom = custom;
+  // 开放特质最多占 15%，其余四维按比例让出来 —— 否则 Σ 会变成 1+custom，
+  // 状态里的「Σ4 归一」不变量天天报违规。
+  if (custom > 0) {
+    const share = Math.min(0.15, 0.15 * Math.min(1, custom));
+    for (const k of ['aware', 'denial', 'fixed', 'naive']) vec[k] = vec[k] * (1 - share);
+    vec.custom = share;
+  }
   return vec;
 }
 

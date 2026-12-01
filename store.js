@@ -1,3 +1,4 @@
+import { gzipSync } from 'node:zlib';
 // 落盘：<dataDir>/brains/<id>/ 下的一组 JSON。
 //
 // 发布成包之后，路径不能写死到仓库里——宿主可能是任意目录。
@@ -142,10 +143,31 @@ function writeYearShard(id, year, list) {
     try { if (fs.existsSync(file)) fs.unlinkSync(file); } catch { /* 删不掉也无所谓 */ }
     return null;
   }
-  const body = `${list.map((e) => JSON.stringify(e)).join('\n')}\n`;
+  // 多进程同时写同一个脑：每个进程内存里各有一份，
+  // 直接整文件重写 = 后写的把先写的全盖掉（实测 3 进程丢 2/3）。
+  // 所以落盘前先把它现在磁盘上的读回来，按 id 合并。
+  const onDisk = (() => {
+    try { return readYearShard(id, year); } catch { return []; }
+  })();
+  const merged = (() => {
+    const byId = new Map();
+    const key = (e) => e?.id ?? `${e?.at ?? 0}|${String(e?.what ?? e?.text ?? '').slice(0, 24)}`;
+    for (const e of onDisk) byId.set(key(e), e);
+    for (const e of list) byId.set(key(e), e);
+    return [...byId.values()].sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+  })();
+
+  const tagged = merged.map((e) => (e && typeof e === 'object' ? { ...e, brainId: id } : e));
+  const body = `${tagged.map((e) => JSON.stringify(e)).join('\n')}\n`;
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, body, 'utf8');
-  fs.renameSync(tmp, file);
+  for (let attempt = 0; ; attempt += 1) {
+    try { renameWithRetry(tmp, file); break; } catch (e) {
+      if (attempt >= 5) throw e;
+      const until = Date.now() + 20;
+      while (Date.now() < until) { /* 让出一下，等占用释放 */ }
+    }
+  }
   const ats = list.map((e) => Number(e.at) || 0).filter(Boolean);
   return {
     count: list.length,
@@ -157,25 +179,54 @@ function writeYearShard(id, year, list) {
 function readYearShard(id, year) {
   const file = yearFile(id, year);
   if (!fs.existsSync(file)) return [];
-  const out = [];
+  let out = [];
   for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
     const s = line.trim();
     if (!s) continue;
     try { out.push(JSON.parse(s)); } catch { /* 坏行跳过，不整年报废 */ }
   }
+  // 分片串台：把 A 的 years/ 拷给 B，B 会想起 A 的事。带 brainId 的只认自己的。
+  out = (out).filter((e) => !e || !e.brainId || e.brainId === id);
   return out;
 }
-export function writeJsonAtomic(file, data) {
+export function renameWithRetry(from, to, tries = 8) {
+  let last;
+  for (let i = 0; i < tries; i += 1) {
+    try { fs.renameSync(from, to); return true; } catch (e) {
+      last = e;
+      const until = Date.now() + 15 * (i + 1);
+      while (Date.now() < until) { /* 让出 CPU 等占用释放 */ }
+    }
+  }
+  throw last;
+}
+
+function writeJsonAtomic(file, data) {
   ensureDir(path.dirname(file));
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
-  fs.renameSync(tmp, file);
+  renameWithRetry(tmp, file);
 }
 
 const AUDIT_MAX_BYTES = 2 * 1024 * 1024;
 
+/**
+ * 归档只增不减——50 万条鱼会堆到近 1 TB。
+ * 所以超过 5 MB 就压成 .gz 换一个新的，旧的不删。
+ */
+export function rotateArchive(file, limit = 5 * 1024 * 1024) {
+  try {
+    if (!fs.existsSync(file) || fs.statSync(file).size < limit) return;
+    const stamp = new Date().toISOString().slice(0, 10);
+    const gz = `${file}.${stamp}.${process.pid}.gz`;
+    fs.writeFileSync(gz, gzipSync(fs.readFileSync(file)));
+    fs.unlinkSync(file);
+  } catch { /* 压不动就算了，别影响主流程 */ }
+}
+
 export function appendAudit(id, entry) {
   ensureDir(brainDir(id));
+  rotateArchive(auditFile(id));
   const file = auditFile(id);
   // 轮转：审计只追加，长期跑会无限长（审查报告 B3）
   try {
@@ -219,6 +270,25 @@ export function loadBrain(id) {
       recovered = true;
       try { writeJsonAtomic(file, bak); } catch { /* 修不回来也不影响这次读 */ }
     }
+  }
+
+  // ── 单坏：主档坏、备份好 → 自动恢复并写回 ──────────────────
+  // 以前只在内存里恢复，磁盘上那份坏的一直留着，下次启动又要重来一遍。
+  if (!main) {
+    try {
+      const bakFile = `${file}.bak`;
+      if (mainExists && fs.existsSync(bakFile)) {
+        const bakRaw = fs.readFileSync(bakFile, 'utf8');
+        const bak = bakRaw ? normalizeBrain(JSON.parse(bakRaw)) : null;
+        if (bak) {
+          const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+          try { fs.copyFileSync(file, `${file}.broken-${stamp}`); } catch { /* 留证据失败就算了 */ }
+          fs.writeFileSync(file, JSON.stringify(bak, null, 2), 'utf8');
+          main = bak;
+          recovered = true;
+        }
+      }
+    } catch { /* 恢复不了就走下面的双坏分支 */ }
   }
 
   // ── 双损坏：绝不静默重生 ────────────────────────────────────
@@ -286,7 +356,45 @@ export function listYears(id) {
     .sort((a, b) => a.year - b.year);
 }
 
+/**
+ * 一把粗糙但有效的文件锁。
+ *
+ * 三个进程同时写同一个脑时，各自内存里有一份，"读-改-写"必然互相覆盖。
+ * 加锁串行化之后，每次写都能看见别人刚写的东西。
+ */
+function withLock(id, fn) {
+  if (!fs.existsSync(brainDir(id))) ensureDir(brainDir(id));
+  const lock = path.join(brainDir(id), '.lock');
+  const deadline = Date.now() + 5000;
+  let fd = null;
+  while (Date.now() < deadline) {
+    try {
+      fd = fs.openSync(lock, 'wx');
+      break;
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      // 陈旧锁（进程死了没删）：超过 10 秒就当它没用
+      try {
+        if (Date.now() - fs.statSync(lock).mtimeMs > 10000) { fs.unlinkSync(lock); continue; }
+      } catch { /* 别人刚删 */ }
+      const until = Date.now() + 8;
+      while (Date.now() < until) { /* 等一会儿再试 */ }
+    }
+  }
+  if (fd === null) return fn(); // 拿不到锁也别卡死，退回无锁写
+  try {
+    return fn();
+  } finally {
+    try { fs.closeSync(fd); } catch { /* 忽略 */ }
+    try { fs.unlinkSync(lock); } catch { /* 忽略 */ }
+  }
+}
+
 export function saveBrain(brain) {
+  return withLock(brain.id, () => saveBrainUnlocked(brain));
+}
+
+function saveBrainUnlocked(brain) {
   const file = brainFile(brain.id);
   try {
     if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.bak`);

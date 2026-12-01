@@ -17,7 +17,7 @@ export const NARRATIVE_MAX = 160;
 export const NARRATIVE_HISTORY_MAX = 12;
 
 function clip(s, n = NARRATIVE_MAX) {
-  const t = String(s ?? '').replace(/\s+/g, '。').replace(/。+/g, '。').trim();
+  const t = String(s ?? '').replace(/\s+/g, ' ').trim();
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
 }
 

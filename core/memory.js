@@ -19,7 +19,17 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
 export const FULL_DAYS = 21;        // 完整记忆能躺多久
 export const CARD_DAYS = 730;       // 卡片能躺多久（2 年）
 export const LONG_DAYS = 730;       // 长期记忆能躺多久（2 年）
-export const EXTEND_DAYS = 30;      // 被提一次，卡片续命多少天
+export const EXTEND_DAYS = 30;      // 被提一次，卡片续命多少天（第一次）
+export const REVIEW_GAIN = 1.55;    // 每被用到一次，续命时长 ×1.55
+export const EXTEND_MAX_DAYS = 365; // 单次续命封顶（一年）
+export const EXTEND_MIN_DAYS = 3;   // 卡片最后能躺多久（兜底）
+
+/** 被提过 n 次之后，这一次该续多少天 */
+export function extendDaysFor(recallCount = 0) {
+  const n = Math.max(0, Number(recallCount) || 0);
+  const v = EXTEND_DAYS * Math.pow(REVIEW_GAIN, n);
+  return Math.max(EXTEND_MIN_DAYS, Math.min(EXTEND_MAX_DAYS, Math.round(v)));
+}
 export const PROMOTE_DAYS = 15;     // 连续提这么多天 → 长期
 
 /** 兼容旧名字 */
@@ -381,13 +391,15 @@ export function emptyMemory() {
     formerSelves: [], // 蜕下来的皮
     forgotten: [],    // 真的忘了
     pending: [],      // 想说没说的
+    expectations: [], // 期待：谁答应了什么，到期没兑现算落空
+    threads: [],      // 惦记：心里挂着的事（不是记忆，是权重）
     strategies: {},   // 她会什么（归因用）
   };
 }
 
 export function addEpisode(memory, episode, now = Date.now()) {
   const e = {
-    id: episode.id ?? `ep_${now}_${memory.episodes.length}`,
+    id: episode.id ?? `ep_${now}_${process.pid}_${Math.random().toString(36).slice(2, 8)}`, // 进程级唯一，避免多进程合并时丢掉
     kind: 'episode',
     at: now,
     lastRecall: now,
@@ -495,14 +507,18 @@ export function recall(item, now = Date.now()) {
   }
 
   if (item.compressed) {
-    // 卡片被提：从"现在的到期时间"往后加 30 天
+    // 卡片被提：从"现在的到期时间"往后加。
+    // 不是固定 30 天——被提过越多次，续得越久（复习增益）。
     const base = Math.max(Number(item.expiresAt) || now, now);
+    const n = item.recallCount ?? 0;
+    const gain = extendDaysFor(n);
     return {
       ...item,
       lastRecall: now,
       consecutiveDays,
-      expiresAt: base + EXTEND_DAYS * DAY_MS,
-      recallCount: (item.recallCount ?? 0) + 1,
+      expiresAt: base + gain * DAY_MS,
+      lastGainDays: gain,
+      recallCount: n + 1,
       // 连续提够 15 天 → 升级长期
       ...(consecutiveDays >= PROMOTE_DAYS ? { longTerm: true, compressed: false, expiresAt: now + LONG_DAYS * DAY_MS } : {}),
     };
@@ -644,7 +660,8 @@ export function settle(memory, now = Date.now(), opts = {}) {
     const kept = {};
     for (const [k, v] of Object.entries(src)) {
       const item = { kind: bucket === 'facts' ? 'fact' : 'impression', ...v };
-      if (shouldForget(item)) { memory.forgotten.push({ key: k, ...item }); archive({ key: k, ...item }, 'forgotten'); }
+      if (shouldForget(item)) { // 只留摘要——原文在 archive.jsonl 里，这里存全文会让 brain.json 撑到几百 KB
+    memory.forgotten.push({ key: k, ...item }); archive({ key: k, ...item }, 'forgotten'); }
       else kept[k] = v;
     }
     memory[bucket] = kept;

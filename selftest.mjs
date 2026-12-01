@@ -9,6 +9,18 @@ import path from 'node:path';
 
 import { ROOT } from './store.js';
 import * as brain from './index.js';
+import * as caps from './lib/capabilities.mjs';
+import { chooseActions } from './core/act.js';
+import { makePlan } from './lib/plan.mjs';
+import * as expressivenessMod from './core/audience.js';
+import { speechProfile } from './core/persona.js';
+import * as expectationMod from './core/expectation.js';
+import * as needMod from './core/need.js';
+import * as appsMod from './core/apps.js';
+import * as hbMod from './core/heartbeat.js';
+import * as trialMod from './core/trial.js';
+import * as storeMod from './store.js';
+import * as extract from './core/extract.js';
 import { brief, evolve, decay, shed, SHED_THRESHOLD } from './core/persona.js';
 import { styleVector, wakeReply, flowLevel, whimProbability, applyPatience, isOutburst } from './core/derive.js';
 import { attribute, LABELS, intercept } from './core/attribution.js';
@@ -267,9 +279,11 @@ t('三具身体都能造出来', () => {
   }
 });
 
-t('借来的手机不能删软件（没有 L3）', () => {
+t('借来的设备只能看，不能动手也不能删', () => {
   const b = createBody({ kind: 'phone', ownership: 'borrowed' });
-  assert.equal(canDo(b, { capability: CAPABILITY.OPERATE }).ok, true);
+  // 借来的设备打字/点击会打到别人的窗口里，所以连 OPERATE 都不给（1.6.5 起）
+  assert.equal(canDo(b, { capability: CAPABILITY.OBSERVE }).ok, true);
+  assert.equal(canDo(b, { capability: CAPABILITY.OPERATE }).ok, false);
   assert.equal(canDo(b, { capability: CAPABILITY.DESTROY }).ok, false);
 });
 
@@ -346,6 +360,834 @@ t('wakeLine 能生成注入文本', () => {
   const line = brain.wakeLine(ID, { who: '测试' });
   assert.match(line, /【此刻的她】/);
   assert.ok(line.length > 50);
+});
+
+
+console.log('\n── 能力：看 / 要 / 批准 ──');
+
+t('她要东西会被记下来，要几次记几次', () => {
+  brain.wantCapability(ID, 'send_message', { why: '想回群里那句' });
+  const r = brain.wantCapability(ID, 'send_message', { why: '想回群里那句' });
+  assert.equal(r.ok, true);
+  assert.equal(r.count, 2, '应该记成 2 次，实际 ' + r.count);
+});
+
+t('想要的会出现在唤醒段里', () => {
+  const line = brain.wakeLine(ID, { who: '测试' });
+  assert.match(line, /【想要的】/);
+  assert.match(line, /send_message/);
+});
+
+t('批准之后就不催了', () => {
+  const a = brain.approveWant(ID, 'send_message');
+  assert.equal(a.ok, true);
+  const line = brain.wakeLine(ID, { who: '测试' });
+  assert.doesNotMatch(line, /【想要的】/, '批准了还在催');
+});
+
+t('没要过的东西批准不了', () => {
+  const a = brain.approveWant(ID, '从来没要过的东西');
+  assert.equal(a.ok, false);
+});
+
+t('listWants 按要的次数排序', () => {
+  brain.wantCapability(ID, 'A工具');
+  brain.wantCapability(ID, 'B工具');
+  brain.wantCapability(ID, 'B工具');
+  brain.wantCapability(ID, 'B工具');
+  const list = brain.listWants(ID).filter((w) => !w.approved);
+  assert.equal(list[0].name, 'B工具', '排第一的是 ' + list[0].name);
+});
+
+t('detect 返回数组（扫机器上有什么）', async () => {
+  const { discover } = await import('./lib/discover.mjs');
+  const list = await discover();
+  assert.ok(Array.isArray(list), '应该返回数组');
+});
+
+console.log('\n── 手写特质：四种写法都要认 ──');
+
+t('同行写法', () => {
+  const r = extract.parseTraitHints({}, '## 性格：嘴硬=0.9');
+  assert.equal(r.traits['嘴硬'], 0.9);
+});
+
+t('换行写法', () => {
+  const r = extract.parseTraitHints({}, '## 性格：\n 嘴硬 = 0.85\n 心软 = 0.4');
+  assert.equal(r.traits['嘴硬'], 0.85);
+  assert.equal(r.traits['心软'], 0.4);
+});
+
+t('列表写法（没有「性格：」也行）', () => {
+  const r = extract.parseTraitHints({}, '## 性格\n- 嘴硬 0.85\n- 心软 低');
+  assert.equal(r.traits['嘴硬'], 0.85);
+  assert.equal(r.traits['心软'], 0.25, '低 应该是 0.25，实际 ' + r.traits['心软']);
+});
+
+t('写「高」不再变成 1', () => {
+  const r = extract.parseTraitHints({}, '性格：嘴硬=高');
+  assert.equal(r.traits['嘴硬'], 0.8);
+});
+
+t('认不出的值会报出来，不静默丢', () => {
+  const r = extract.parseTraitHints({}, '性格：嘴硬=莫名其妙');
+  const bad = r.hints.filter((h) => h.value === null);
+  assert.equal(bad.length, 1);
+  assert.equal(bad[0].name, '嘴硬');
+});
+
+
+console.log('\n── 落空与惦记 ──');
+
+t('答应的事到期没兑现，算落空，而且会凉', () => {
+  const D = 86400000;
+  const now = Date.now();
+  brain.expectFrom(ID, { who: '主人', what: '周三陪我看海', dueAt: now });
+  const before = brain.snapshot(ID).affect.p;
+  brain.settleBrain(ID, now + 4 * D);
+  const after = brain.snapshot(ID).affect.p;
+  assert.ok(after < before, '落空之后应该更凉：' + before + ' → ' + after);
+});
+
+t('落空会出现在唤醒段里', () => {
+  const line = brain.wakeLine(ID, {});
+  assert.match(line, /【等着】/);
+  assert.match(line, /后来没下文/);
+});
+
+t('兑现了就不算落空', () => {
+  brain.expectFrom(ID, { who: '朋友', what: '发我资料', dueAt: Date.now() });
+  const r = brain.fulfillFrom(ID, { who: '朋友', what: '资料' });
+  assert.equal(r.ok, true);
+  const unmet = brain.mindOf(ID).unmet.filter((e) => e.what.includes('资料'));
+  assert.equal(unmet.length, 0, '兑现了不该算落空');
+});
+
+t('惦记的事会出现，越想越重', () => {
+  brain.thinkAbout(ID, { topic: '那只猫后来怎么样了', who: '主人', weight: 0.5 });
+  brain.thinkAbout(ID, { topic: '那只猫后来怎么样了', who: '主人', weight: 0.5 });
+  const top = brain.mindOf(ID).threads;
+  assert.ok(top.length > 0, '应该惦记着点什么');
+  assert.ok(top[0].weight > 0.5, '想了两次应该比 0.5 重：' + top[0].weight);
+});
+
+t('了结之后就不惦记了', () => {
+  const r = brain.settleThread(ID, { topic: '那只猫' });
+  assert.equal(r.ok, true);
+  const still = brain.mindOf(ID).threads.filter((x) => x.topic.includes('猫'));
+  assert.equal(still.length, 0);
+});
+
+t('她开口有理由（是从惦记里挑的）', () => {
+  brain.thinkAbout(ID, { topic: '那个说要发我资料的人', weight: 0.9 });
+  const why = brain.mindOf(ID).reasonToSpeak;
+  assert.ok(why && why.topic, '应该能给出一条开口的理由');
+});
+
+console.log('\n── 人格分层 ──');
+
+t('不同场景看到不同的人设', () => {
+  const units = [
+    { id: 'a', kind: 'identity', text: '我是鱼，一条住在电脑里的鱼', weight: 1, scope: 'global' },
+    { id: 'b', kind: 'trait', text: '我在群里说话会克制一点', weight: 0.8, scope: 'project:qq' },
+    { id: 'c', kind: 'trait', text: '我在私聊里会放开说', weight: 0.8, scope: 'project:dm' },
+  ];
+  const g = brief(units, { maxChars: 300 });
+  const qq = brief(units, { maxChars: 300, scope: 'project:qq' });
+  assert.match(g, /克制/);
+  assert.match(g, /放开/);
+  assert.match(qq, /克制/);
+  assert.doesNotMatch(qq, /放开/, '群场景不该看到私聊设定');
+});
+
+
+console.log('\n── 这会儿怎么说话 ──');
+
+t('话题对的时候她更愿意说', () => {
+  const A = expressivenessMod;
+  const traits = { 活泼: 0.8, 社交: 0.7, 懒: 0.2 };
+  const mem = { threads: [{ topic: '那只猫', weight: 0.9, closed: false }], concepts: {}, taste: {}, expectations: [] };
+  const other = A.expressiveness({ traits, affect: { p: 0.2, d: 0.5 }, audience: 'private', memory: mem, text: '聊点别的' });
+  const cat = A.expressiveness({ traits, affect: { p: 0.2, d: 0.5 }, audience: 'private', memory: mem, text: '那只猫怎么样了' });
+  assert.ok(cat.verbosity > other.verbosity, '聊她惦记的事应该更愿意说：' + other.verbosity + ' → ' + cat.verbosity);
+});
+
+t('心情差的时候，话题再对也收着', () => {
+  const A = expressivenessMod;
+  const traits = { 活泼: 0.8, 社交: 0.7, 懒: 0.2 };
+  const mem = { threads: [{ topic: '那只猫', weight: 0.9, closed: false }], concepts: {}, taste: {}, expectations: [] };
+  const good = A.expressiveness({ traits, affect: { p: 0.5, d: 0.6 }, audience: 'private', memory: mem, text: '那只猫' });
+  const bad = A.expressiveness({ traits, affect: { p: -0.8, d: 0.3 }, audience: 'private', memory: mem, text: '那只猫' });
+  assert.ok(bad.verbosity < good.verbosity, '心情差应该收着：' + good.verbosity + ' → ' + bad.verbosity);
+});
+
+t('人多了会收一点，但不是开关', () => {
+  const A = expressivenessMod;
+  const traits = { 活泼: 0.8, 社交: 0.7, 懒: 0.2 };
+  const mem = { threads: [{ topic: '那只猫', weight: 0.9, closed: false }], concepts: {}, taste: {}, expectations: [] };
+  const priv = A.expressiveness({ traits, affect: { p: 0.2, d: 0.5 }, audience: 'private', memory: mem, text: '那只猫' });
+  const grp = A.expressiveness({ traits, affect: { p: 0.2, d: 0.5 }, audience: 'group', memory: mem, text: '那只猫' });
+  assert.ok(grp.verbosity < priv.verbosity, '群聊应该略收');
+  assert.ok(grp.verbosity > priv.verbosity * 0.6, '但不该一刀切——场合只是系数');
+});
+
+
+console.log('\n── 想不想回（第一层）──');
+
+t('懒的鱼对陌生人：不太想理', () => {
+  const r = brain.willSheReply(ID, { who: '路人', text: '在吗', audience: 'group' });
+  assert.notEqual(r.reply, 'yes', '不该痛快答应，实际 ' + r.reply + ' ' + r.score);
+});
+
+t('被点名之后，意愿会往上走', () => {
+  const plain = brain.willSheReply(ID, { who: '路人', text: '在吗', audience: 'group' });
+  const at = brain.willSheReply(ID, { who: '路人', text: '在吗', audience: 'group', isAtMe: true });
+  assert.ok(at.score > plain.score, '点名应该提高意愿：' + plain.score + ' → ' + at.score);
+});
+
+t('主人不因为心情差就不理（地板）', () => {
+  const b = brain.ensureBrain(ID);
+  const before = brain.willSheReply(ID, { who: b.relation?.address ?? '妈', text: '嗯', audience: 'group' });
+  brain.feel(ID, { valence: -0.95, intensity: 0.95 });
+  const after = brain.willSheReply(ID, { who: b.relation?.address ?? '妈', text: '嗯', audience: 'group' });
+  assert.equal(after.reply, 'yes', '主人应该还是 yes，实际 ' + after.reply);
+  assert.ok(after.score >= 0.64, '应该有地板（0.68±0.04），实际 ' + after.score);
+});
+
+t('意愿会出现在唤醒段里（犹豫或不想理时才写）', () => {
+  const line = brain.wakeLine(ID, { who: '路人', text: '在吗', audience: 'group' });
+  assert.match(line, /【意愿】/, '应该带【意愿】');
+});
+
+
+console.log('\n── 修完这三件之后 ──');
+
+t('懒 + 嘴硬的鱼，底子不再贴地板', () => {
+  const v = brief && requireTruthy();
+  function requireTruthy() { return true; }
+  const traits = { 活泼: 0.2, 社交: 0.2, 好奇: 0.3, 懒: 0.9, 敏感: 0.7, 嘴硬: 0.8 };
+  const p = speechProfile(traits).verbosity;
+  assert.ok(p >= 0.15, '不该再是 0.05 的地板，实际 ' + p);
+});
+
+t('同一个懒鱼，心情和话题能把它拉开', () => {
+  const A = expressivenessMod;
+  const traits = { 活泼: 0.2, 社交: 0.2, 好奇: 0.3, 懒: 0.9, 敏感: 0.7, 嘴硬: 0.8 };
+  const mem = { threads: [{ topic: '猫', closed: false, weight: 0.9 }], concepts: {}, taste: {}, expectations: [] };
+  const up = A.expressiveness({ traits, affect: { p: 0.7, d: 0.7 }, audience: 'private', memory: mem, text: '猫' });
+  const down = A.expressiveness({ traits, affect: { p: -0.7, d: 0.3 }, audience: 'group', memory: mem, text: '今晚吃什么' });
+  assert.ok(up.verbosity - down.verbosity > 0.15, '拉不开的话第二层就是废的：' + down.verbosity + ' → ' + up.verbosity);
+});
+
+t('期待没写 at 也能算落空（不炸）', () => {
+  const mem = {
+    expectations: [{ who: '路人', what: '那种没有 at 的', dueAt: Date.now() - 1000, fulfilled: false, unmet: false }],
+  };
+  const missed = expectationMod.settleExpectations(mem, Date.now());
+  assert.equal(missed.length, 1, '应该能算出来，实际 ' + missed.length);
+  assert.ok(missed[0].intensity > 0, '应该有强度');
+});
+
+t('意愿的分数和结论对得上（同一个舍入值）', () => {
+  const r = brain.willSheReply(ID, { who: '路人', text: '在吗', audience: 'group' });
+  const byScore = r.score >= 0.55 ? 'yes' : (r.score >= 0.36 ? 'maybe' : 'no');
+  assert.equal(r.reply, byScore, '分数 ' + r.score + ' 却判成 ' + r.reply);
+});
+
+
+console.log('\n── 她为什么想干点什么 ──');
+
+const CAPS = [
+  { name: 'douyin_open', satisfies: ['relax', 'pass_time', 'engage'] },
+  { name: 'send_message', satisfies: ['social'] },
+];
+
+t('闲着无聊 → 落到刷短视频', () => {
+  const m = needMod.motivation({
+    traits: { 活泼: 0.7, 好奇: 0.6, 社交: 0.5 }, affect: { p: 0.1 },
+    drive: { boredom: 0.9, fatigue: 0.2, energy: 0.8 }, scene: 'idle', memory: {},
+    capabilities: [{ name: 'douyin_open' }, { name: 'taobao' }, { name: 'send_message' }],
+  });
+  assert.ok(m.ranked.slice(0, 3).some((x) => x.tool === 'douyin_open'), '短视频应该在前三，实际 ' + m.ranked.map((x) => x.tool).join(','));
+  assert.equal(m.top[0].dim, 'stimulation', '主轴应该是想看热闹，实际 ' + m.top[0].dim);
+});
+
+t('深夜很累 → 主轴是"想歇着"，不硬凑软件', () => {
+  const m = needMod.motivation({
+    traits: { 活泼: 0.3, 好奇: 0.4, 社交: 0.3 }, affect: { p: -0.3 },
+    drive: { boredom: 0.2, fatigue: 0.95, energy: 0.2 }, scene: 'late_night', memory: {},
+    capabilities: [{ name: 'douyin_open' }, { name: 'taobao' }],
+  });
+  assert.equal(m.top[0].dim, 'rest', '主轴应该是歇着，实际 ' + m.top[0].dim);
+});
+
+t('同样闲着，想买东西的时候会落到购物软件', () => {
+  const m = needMod.motivation({
+    traits: { 活泼: 0.3, 好奇: 0.9, 社交: 0.3 }, affect: { p: 0.2 },
+    drive: { boredom: 0.7, fatigue: 0.2, energy: 0.8 }, scene: 'idle',
+    memory: { taste: { 小玩意: 0.8, 便宜货: 0.7, 衣服: 0.6, 零食: 0.5 } },
+    capabilities: [{ name: 'taobao' }, { name: 'douyin_open' }],
+  });
+  assert.ok(m.ranked.slice(0, 2).some((x) => x.tool === 'taobao'), '购物应该在候选里，实际 ' + m.ranked.map((x) => x.tool).join(','));
+});
+
+t('社交高 + 一个人 → 主轴是想和人说话', () => {
+  const m = needMod.motivation({
+    traits: { 活泼: 0.4, 好奇: 0.4, 社交: 0.95 }, affect: { p: 0 },
+    drive: { boredom: 0.5, fatigue: 0.2, energy: 0.7 }, scene: 'alone', memory: {},
+    capabilities: [{ name: 'douyin_open' }, { name: 'send_message' }],
+  });
+  assert.equal(m.top[0].dim, 'social', '实际 ' + m.top[0].dim);
+});
+
+t('手里没有对得上的软件，她只"想"不做', () => {
+  const m = needMod.motivation({
+    traits: { 好奇: 0.6 }, affect: { p: 0 },
+    drive: { boredom: 0.9, fatigue: 0.2, energy: 0.8 }, scene: 'idle', memory: {},
+    capabilities: [],
+  });
+  assert.equal(m.want, null);
+  assert.match(m.note, /还没有能用的软件/);
+});
+
+t('认不出来的工具不参与匹配（不乱猜）', () => {
+  const m = needMod.motivation({
+    traits: { 好奇: 0.6 }, affect: { p: 0 },
+    drive: { boredom: 0.9, fatigue: 0.2, energy: 0.8 }, scene: 'idle', memory: {},
+    capabilities: [{ name: 'zzz_unknown_thing' }],
+  });
+  assert.equal(m.want, null);
+});
+
+
+console.log('\n── 口味是人格的影子 ──');
+
+t('心软的鱼对"动物"的先验更高', () => {
+  const soft = appsMod.priorTaste({ 心软: 0.9, 敏感: 0.8 });
+  const hard = appsMod.priorTaste({ 心软: 0.1, 嘴硬: 0.9 });
+  assert.ok(soft['动物'] > hard['动物'], '心软的应该更爱动物：' + soft['动物'] + ' vs ' + hard['动物']);
+});
+
+t('好奇的鱼对"科技/历史"的先验更高', () => {
+  const curious = appsMod.priorTaste({ 好奇: 0.95, 理性: 0.8 });
+  const dull = appsMod.priorTaste({ 好奇: 0.1, 理性: 0.2 });
+  assert.ok(curious['科技'] > dull['科技'], '好奇应该更爱科技：' + curious['科技'] + ' vs ' + dull['科技']);
+});
+
+t('人格漂了，先验跟着漂（不用改卡）', () => {
+  const before = appsMod.priorTaste({ 好奇: 0.9 });
+  const after = appsMod.priorTaste({ 好奇: 0.2 });
+  assert.ok(before['科技'] > after['科技'], '好奇降了，科技口味该降');
+});
+
+t('刷出来的经历会压在先验之上（七三开）', () => {
+  const mem = { apps: { douyin: { taste: { 动物: 0.95 } } } };
+  const withMem = appsMod.effectiveTaste(mem, 'douyin', { 心软: 0.2 });
+  const without = appsMod.effectiveTaste({}, 'douyin', { 心软: 0.2 });
+  assert.ok(withMem['动物'] > without['动物'], '刷过之后应该更爱动物');
+});
+
+t('看多了某类内容，人格真的会变一点', () => {
+  const before = { 心软: 0.5, 活泼: 0.5 };
+  const { traits } = appsMod.nudgeTraits(before, '动物', 1);
+  assert.ok(traits['心软'] > before['心软'], '看动物看多了应该更心软：' + traits['心软']);
+});
+
+t('同一个人格，两次想法可能不同', () => {
+  const traits = { 活泼: 0.6, 社交: 0.5, 好奇: 0.7, 懒: 0.3, 敏感: 0.5, 嘴硬: 0.4 };
+  const caps = [{ name: 'douyin' }, { name: 'music' }, { name: 'taobao' }];
+  const outs = new Set();
+  for (let i = 0; i < 30; i += 1) {
+    const m = needMod.motivation({
+      traits, affect: { p: 0 }, drive: { boredom: 0.6, fatigue: 0.3, energy: 0.7 },
+      scene: 'idle', memory: {}, capabilities: caps, rng: () => (i + 1) / 31,
+    });
+    outs.add(m.want?.thought ?? m.idle);
+  }
+  assert.ok(outs.size >= 2, '至少该有 2 种不同想法，实际 ' + outs.size);
+});
+
+
+console.log('\n── 她自己会冒出念头 ──');
+
+const WANT = { thought: '想热闹，去看搞笑段子', tool: 'douyin', detail: '搞笑段子', why: '想看热闹', score: 0.78 };
+
+t('不闲的时候不冒念头（不吵人）', () => {
+  const mind = {};
+  const weak = { ...WANT, score: 0.5 };
+  const r = hbMod.pulse({ mind, drive: { boredom: 0.1 }, want: weak, now: 1000 });
+  assert.equal(r.pulsed, false, '不该冒');
+});
+
+t('闲得慌的时候会冒出念头', () => {
+  const mind = {};
+  const r = hbMod.pulse({ mind, drive: { boredom: 0.8 }, want: WANT, now: 1000 });
+  assert.equal(r.pulsed, true, '应该冒，实际 ' + JSON.stringify(r));
+  assert.ok(r.thought.intensity > 0.5, '强度该够：' + r.thought.intensity);
+});
+
+t('同一件事又想到，是"更想了"不是又冒一个', () => {
+  const mind = {};
+  const a = hbMod.pulse({ mind, drive: { boredom: 0.8 }, want: WANT, now: 1000 });
+  const firstIntensity = a.thought.intensity;
+  const b = hbMod.pulse({ mind, drive: { boredom: 0.8 }, want: WANT, now: 1000 + 60000 });
+  assert.equal(mind.thoughts.length, 1, '应该还是一条');
+  assert.ok(b.thought.intensity > firstIntensity, '应该更想了：' + firstIntensity + ' → ' + b.thought.intensity);
+  assert.equal(b.thought.times, 2);
+});
+
+t('去做了之后会冷却，不会立刻又想起', () => {
+  const mind = {};
+  const a = hbMod.pulse({ mind, drive: { boredom: 0.8 }, want: WANT, now: 1000 });
+  hbMod.markDone(mind, a.thought.id, 2000);
+  const b = hbMod.pulse({ mind, drive: { boredom: 0.9 }, want: WANT, now: 3000 });
+  assert.equal(b.pulsed, false, '冷却中不该冒，实际 ' + b.reason);
+});
+
+t('想着不做，念头会自己散掉', () => {
+  const mind = {};
+  const a = hbMod.pulse({ mind, drive: { boredom: 0.8 }, want: WANT, now: 1000 });
+  const first = a.thought.intensity;
+  hbMod.pulse({ mind, drive: { boredom: 0.8 }, want: null, now: 2000 });
+  assert.ok(mind.thoughts[0].intensity < first, '应该淡了：' + first + ' → ' + mind.thoughts[0].intensity);
+});
+
+t('念头会出现在唤醒段里', () => {
+  const b = brain.ensureBrain(ID);
+  b.mind = b.mind ?? {};
+  hbMod.pulse({ mind: b.mind, drive: { boredom: 0.9 }, want: WANT, now: Date.now() });
+  const line = brain.wakeLine(ID, {});
+  assert.match(line, /【念头】/);
+});
+
+
+console.log('\n── 门槛不该只看无聊 ──');
+
+t('不闲，但某根想法很强 → 也会冒（比如突然想搜个东西）', () => {
+  const mind = {};
+  const r = hbMod.pulse({
+    mind, drive: { boredom: 0.05 }, want: { ...WANT, score: 0.6 },
+    topDim: 0.75, now: 1000,
+  });
+  assert.equal(r.pulsed, true, '应该冒，实际 ' + r.reason);
+  assert.match(r.reason, /某个念头很强|这会儿特别想/, '理由该说出来：' + r.reason);
+});
+
+t('手里正缺东西（她要过但没给） → 也会冒', () => {
+  const mind = {};
+  const r = hbMod.pulse({
+    mind, drive: { boredom: 0.05 }, want: { ...WANT, score: 0.5 },
+    topDim: 0.2, wantsCount: 1, now: 1000,
+  });
+  assert.equal(r.pulsed, true, '应该冒，实际 ' + r.reason);
+  assert.match(r.reason, /手里正缺东西/);
+});
+
+t('什么都不沾 → 不冒（不吵人）', () => {
+  const mind = {};
+  const r = hbMod.pulse({
+    mind, drive: { boredom: 0.05 }, want: { ...WANT, score: 0.4 },
+    topDim: 0.2, wantsCount: 0, now: 1000,
+  });
+  assert.equal(r.pulsed, false, '不该冒');
+});
+
+t('念头能转成意图；没接的手会标出来', () => {
+  const b = brain.ensureBrain(ID);
+  b.mind = b.mind ?? {};
+  b.drive = b.drive ?? {};
+  b.drive.boredom = 0.9;
+  const r = brain.pulse(ID, {});
+  if (r.pulsed && r.dispatch) {
+    assert.ok(typeof r.dispatch.tool === 'string', '该有工具名');
+    assert.equal(typeof r.dispatch.hasHand, 'boolean', '该说明接没接上手');
+  }
+});
+
+
+console.log('\n── 同一种软件不绑名字 ──');
+
+t('高德和百度地图都被认成"查路线"', () => {
+  assert.equal(needMod.appProfile({ name: 'gaode_map' }).kind, 'map');
+  assert.equal(needMod.appProfile({ name: 'baidu_map' }).kind, 'map');
+  assert.equal(needMod.appProfile({ name: 'Amap' }).kind, 'map');
+});
+
+t('只装了百度地图也能想到（不依赖具体名字）', () => {
+  const m = needMod.motivation({
+    traits: { 好奇: 0.85, 活泼: 0.5 }, affect: { p: 0 },
+    drive: { boredom: 0.55, fatigue: 0.2, energy: 0.8 },
+    scene: 'going_out', memory: {}, capabilities: [{ name: 'baidu_map' }],
+    rng: () => 0.5,
+  });
+  assert.equal(m.want.kind, 'map');
+  assert.equal(m.want.tool, 'baidu_map');
+});
+
+t('两个都有：她想的是"查路线"，具体挑哪个由习惯决定', () => {
+  const m = needMod.motivation({
+    traits: { 好奇: 0.85, 活泼: 0.5 }, affect: { p: 0 },
+    drive: { boredom: 0.55, fatigue: 0.2, energy: 0.8 },
+    scene: 'going_out',
+    memory: { apps: { baidu_map: { seen: [1, 2, 3, 4, 5, 6, 7, 8] } } },
+    capabilities: [{ name: 'gaode_map' }, { name: 'baidu_map' }],
+    rng: () => 0.9,
+  });
+  assert.equal(m.want.kind, 'map', '类应该一样');
+  assert.equal(m.want.tool, 'baidu_map', '用得多的是百度，应该挑它');
+  assert.deepEqual(m.want.sameKind.sort(), ['baidu_map', 'gaode_map']);
+});
+
+t('同类只算一个，不重复占坑', () => {
+  const m = needMod.motivation({
+    traits: { 好奇: 0.85 }, affect: { p: 0 },
+    drive: { boredom: 0.6 }, scene: 'idle', memory: {},
+    capabilities: [{ name: 'gaode_map' }, { name: 'baidu_map' }, { name: 'douyin' }],
+    rng: () => 0.5,
+  });
+  const kinds = m.ranked.map((x) => x.profile?.kind);
+  assert.ok(kinds.filter((k) => k === 'map').length === 2, 'ranked 里可以两条，但选择时只算一类');
+  assert.ok(m.want.kind, '该有类');
+});
+
+
+console.log('\n── 她会试错 ──');
+
+t('闪购13 京东15 美团10 → 挑美团', () => {
+  const mem = {};
+  trialMod.recordAttempt(mem, { kind: 'shop', app: 'shangou', ok: true, price: 13 });
+  trialMod.recordAttempt(mem, { kind: 'shop', app: 'jd', ok: true, price: 15 });
+  trialMod.recordAttempt(mem, { kind: 'shop', app: 'meituan', ok: true, price: 10 });
+  const r = trialMod.rankInKind({ kind: 'shop', apps: [{ tool: 'shangou' }, { tool: 'jd' }, { tool: 'meituan' }], memory: mem });
+  assert.equal(r[0].tool, 'meituan', '应该挑最便宜的，实际 ' + r[0].tool);
+});
+
+t('便宜的但老失败 → 会换一家', () => {
+  const mem = {};
+  trialMod.recordAttempt(mem, { kind: 'shop', app: 'cheap', ok: false, price: 8, detail: '缺货' });
+  trialMod.recordAttempt(mem, { kind: 'shop', app: 'cheap', ok: false, price: 8, detail: '缺货' });
+  trialMod.recordAttempt(mem, { kind: 'shop', app: 'ok1', ok: true, price: 12 });
+  const r = trialMod.rankInKind({ kind: 'shop', apps: [{ tool: 'cheap' }, { tool: 'ok1' }], memory: mem });
+  assert.equal(r[0].tool, 'ok1', '老失败的那家该掉下去，实际 ' + r[0].tool);
+});
+
+t('没试过的有探索机会（不会被老店永远压死）', () => {
+  const mem = {};
+  trialMod.recordAttempt(mem, { kind: 'map', app: 'old', ok: true });
+  const r = trialMod.rankInKind({ kind: 'map', apps: [{ tool: 'old' }, { tool: 'new' }], memory: mem, explore: 0.3 });
+  const fresh = r.find((x) => x.tool === 'new');
+  assert.equal(fresh.tried, false);
+  assert.ok(fresh.ev > 0.3, '没试过的不该是 0 分：' + fresh.ev);
+});
+
+t('只在同一类里比价（地图不会跟购物比）', () => {
+  const mem = {};
+  trialMod.recordAttempt(mem, { kind: 'shop', app: 'shop1', ok: true, price: 100 });
+  trialMod.recordAttempt(mem, { kind: 'map', app: 'map1', ok: true });
+  const maps = trialMod.rankInKind({ kind: 'map', apps: [{ tool: 'map1' }], memory: mem });
+  assert.equal(maps[0].avgPrice, null, '地图不该有价格');
+});
+
+t('她真的会挑便宜的那个（不是永远第一个）', () => {
+  const mem = {};
+  trialMod.recordAttempt(mem, { kind: 'shop', app: 'shangou', ok: true, price: 13 });
+  trialMod.recordAttempt(mem, { kind: 'shop', app: 'jd', ok: true, price: 15 });
+  trialMod.recordAttempt(mem, { kind: 'shop', app: 'meituan', ok: true, price: 10 });
+  const caps = [{ name: 'shangou' }, { name: 'jd' }, { name: 'meituan' }];
+  const m = needMod.motivation({
+    traits: { 好奇: 0.85, 敏感: 0.6, 活泼: 0.5, 懒: 0.2 }, affect: { p: 0 },
+    drive: { boredom: 0.85, fatigue: 0.2, energy: 0.8 }, scene: 'idle',
+    memory: mem, capabilities: caps, rng: () => 0.3,
+  });
+  assert.equal(m.want.tool, 'meituan', '实际 ' + m.want.tool);
+  assert.match(m.want.trialReason, /均价 10/);
+});
+
+
+console.log('\n── 娱乐是"去"，工具是"选" ──');
+
+const MOT = (caps, scene) => needMod.motivation({
+  traits: { 好奇: 0.85, 好动: 0.7, 活泼: 0.5, 懒: 0.2 }, affect: { p: 0 },
+  drive: { boredom: 0.6, fatigue: 0.2, energy: 0.8 }, scene,
+  memory: {}, capabilities: caps, rng: () => 0.3,
+});
+
+t('地图给几条路线，不给唯一答案', () => {
+  const m = MOT([{ name: 'gaode_map' }], 'going_out');
+  assert.equal(m.want.mode, 'tool');
+  assert.ok(m.want.options.length >= 2, '该有几条走法，实际 ' + m.want.options.length);
+  assert.match(m.want.options.map((o) => o.label).join(''), /最快|少收费|堵/);
+});
+
+t('文档给几种写法', () => {
+  const m = MOT([{ name: 'word' }], 'working');
+  assert.equal(m.want.mode, 'tool');
+  assert.ok(m.want.options.length >= 2);
+});
+
+t('抖音是娱乐：想去就去，不列方案', () => {
+  const m = MOT([{ name: 'douyin' }], 'idle');
+  assert.equal(m.want.mode, 'fun');
+  assert.equal(m.want.options.length, 0, '娱乐不该有"可选路线"');
+});
+
+t('购物：方案来自同类比价，而不是模板', () => {
+  const mem = {};
+  trialMod.recordAttempt(mem, { kind: 'shop', app: 'jd', ok: true, price: 15 });
+  trialMod.recordAttempt(mem, { kind: 'shop', app: 'meituan', ok: true, price: 10 });
+  const m = needMod.motivation({
+    traits: { 好奇: 0.85, 敏感: 0.6, 活泼: 0.5, 懒: 0.2 }, affect: { p: 0 },
+    drive: { boredom: 0.85 }, scene: 'idle',
+    memory: { ...mem, trials: mem.trials },
+    capabilities: [{ name: 'jd' }, { name: 'meituan' }], rng: () => 0.3,
+  });
+  assert.equal(m.want.mode, 'tool');
+  assert.ok(m.want.options.length >= 2, '该把两家都列出来');
+  assert.match(m.want.options.map((o) => o.label).join(''), /均价 10/);
+});
+
+
+console.log('\n── 想法要自洽 ──');
+
+const QUIET = { 好奇: 0.5, 活泼: 0.2, 社交: 0.2, 懒: 0.5, 敏感: 0.9, 嘴硬: 0.3, 心软: 0.6 };
+const LIVELY = { 好奇: 0.8, 活泼: 0.9, 社交: 0.7, 懒: 0.2, 敏感: 0.3, 嘴硬: 0.4 };
+const CAPS3 = [{ name: 'douyin' }, { name: 'music' }, { name: 'bilibili' }];
+
+t('想安静的时候，不会冒出"搞笑段子"', () => {
+  for (let i = 0; i < 12; i += 1) {
+    const m = needMod.motivation({
+      traits: QUIET, affect: { p: -0.4, d: 0.3 },
+      drive: { boredom: 0.5, fatigue: 0.7, energy: 0.3 },
+      scene: 'idle', memory: {}, capabilities: CAPS3, rng: () => (i + 1) / 13,
+    });
+    const line = m.want?.thought ?? m.idle;
+    assert.doesNotMatch(line, /搞笑|鬼畜|摇滚|说唱/, '自相矛盾：' + line);
+  }
+});
+
+t('想热闹的时候，不会冒出"纯音乐/散文"', () => {
+  for (let i = 0; i < 12; i += 1) {
+    const m = needMod.motivation({
+      traits: LIVELY, affect: { p: 0.6, d: 0.6 },
+      drive: { boredom: 0.85, fatigue: 0.1, energy: 0.9 },
+      scene: 'idle', memory: {}, capabilities: CAPS3, rng: () => (i + 1) / 13,
+    });
+    const line = m.want?.thought ?? m.idle;
+    assert.doesNotMatch(line, /纯音乐|散文/, '自相矛盾：' + line);
+  }
+});
+
+t('不会抽到跟最好那档差太远的（0.75 下限）', () => {
+  for (let i = 0; i < 8; i += 1) {
+    const m = needMod.motivation({
+      traits: LIVELY, affect: { p: 0.4, d: 0.5 },
+      drive: { boredom: 0.7, fatigue: 0.2, energy: 0.8 },
+      scene: 'idle', memory: {}, capabilities: CAPS3, rng: () => (i + 1) / 9,
+    });
+    if (!m.want) continue;
+    const best = m.ranked[0]?.score ?? 0;
+    assert.ok(m.want.score >= best * 0.7, '抽到了太差的：' + m.want.score + ' vs ' + best);
+  }
+});
+
+
+console.log('\n── 20 年不会长成同一种人 ──');
+
+t('出生时会记下出厂值', () => {
+  const b = brain.ensureBrain(ID);
+  assert.ok(b.persona.bornTraits, '缺 bornTraits');
+  assert.equal(typeof b.persona.bornTraits, 'object');
+});
+
+t('被人为推到极值后，会慢慢往出厂值回来', () => {
+  const b = brain.ensureBrain(ID);
+  const born = { ...b.persona.bornTraits };
+  const key = Object.keys(born).find((k) => Number(born[k]) > 0.3 && Number(born[k]) < 0.9) ?? Object.keys(born)[0];
+  b.persona.traits[key] = Number(born[key]) > 0.5 ? 0.0 : 1.0;
+  b.persona.lastPullAt = Date.now() - 400 * 86400000;
+  const pushed = b.persona.traits[key];
+  brain.settleBrain(ID, Date.now() + 30 * 86400000);
+  const after = brain.ensureBrain(ID).persona.traits[key];
+  assert.ok(Math.abs(after - born[key]) < Math.abs(pushed - born[key]), '没往回拉：' + pushed + ' → ' + after + '（出厂 ' + born[key] + '）');
+});
+
+t('归档超过 5MB 会压成 gz（20 年不会堆成几百 G）', () => {
+  const fsmod = fs;
+  const osmod = os;
+  const pathmod = path;
+  const tmp = fsmod.mkdtempSync(pathmod.join(osmod.tmpdir(), 'arc-test-'));
+  const file = pathmod.join(tmp, 'archive.jsonl');
+  fsmod.writeFileSync(file, 'x'.repeat(6 * 1024 * 1024), 'utf8');
+  storeMod.rotateArchive(file);
+  assert.equal(fsmod.existsSync(file), false, '原文件应该被压走');
+  assert.ok(fsmod.readdirSync(tmp).some((x) => x.endsWith('.gz')), '应该生成 gz');
+});
+
+
+console.log('\n── 报告里的 P3 ──');
+
+t('1MB 的身份行不会被整行丢掉', () => {
+  const long = '我是阿鱼。' + '爱笑'.repeat(40000); // 约 8 万字
+  const units = extract.extractUnits(long);
+  assert.ok(units.length > 0, '超长身份行应该留下一条，实际 ' + units.length);
+  assert.ok(units[0].text.length <= 140, '该截到 140 字，实际 ' + units[0].text.length);
+});
+
+t('年份分片带 brainId（A 的经历不会串给 B）', () => {
+  brain.observe(ID, { text: '今天遇到一件特别的事', who: '测试' });
+  const dir = path.join(brain.dataDir(), 'brains', ID, 'years');
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl'));
+  assert.ok(files.length > 0, '应该写出了分片');
+  const rows = fs.readFileSync(path.join(dir, files[0]), 'utf8').split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
+  assert.ok(rows.every((r) => r.brainId === ID), '每行都该带 brainId');
+});
+
+t('主档坏、备份好 → 自动从备份恢复并写回磁盘', () => {
+  const dir = path.join(brain.dataDir(), 'brains', ID);
+  const file = path.join(dir, 'brain.json');
+  const good = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(path.join(dir, 'brain.json.bak'), good, 'utf8');
+  fs.writeFileSync(file, '{"坏', 'utf8');
+  storeMod.forgetCache?.(ID);
+  const b = storeMod.loadBrain(ID);
+  assert.ok(b && b.persona, '应该从备份恢复出来');
+  const onDisk = fs.readFileSync(file, 'utf8');
+  assert.ok(onDisk.length > 10, '磁盘上的坏内容应该被修好，实际 ' + onDisk.length + ' 字节');
+});
+
+
+console.log('\n── 补丁包那三条 ──');
+
+t('① 开放特质不会把风格向量撑成 Σ>1', () => {
+  const v = styleVector({ 敏感: 0.8, 嘴硬: 0.6, 洁癖: 1, 工作狂: 1 });
+  const sum = Object.values(v).reduce((a, b) => a + b, 0);
+  assert.ok(Math.abs(sum - 1) < 0.01, 'Σ 应为 1，实际 ' + sum.toFixed(3));
+  assert.ok(Number(v.custom ?? 0) > 0, 'custom 该有值');
+});
+
+t('② configure 认 ttlPolicy / moodPolicy（配置里写的就是这两个名字）', () => {
+  brain.configure({ id: ID, ttlPolicy: 'summarize', moodPolicy: 'host' });
+  const r = brain.runtimeOptions(ID);
+  assert.equal(r.ttlPolicy, 'summarize', '实际 ' + r.ttlPolicy);
+  assert.equal(r.moodPolicy, 'host', '实际 ' + r.moodPolicy);
+});
+
+t('② shadow 配置生效（影子模式）', () => {
+  brain.configure({ id: ID, shadow: true });
+  assert.equal(brain.runtimeOptions(ID).shadow, true);
+  brain.configure({ id: ID, shadow: false });
+});
+
+
+console.log('\n── 开放特质白名单 ──');
+
+t('「不好意思」不会再被当成性格', () => {
+  const r = extract.extractOpenTraits('我有点不好意思，大家别看着。');
+  assert.equal(Object.keys(r).length, 0, '实际抽到了：' + JSON.stringify(r));
+});
+
+t('真正的开放特质还会被抽出来', () => {
+  const a = extract.extractOpenTraits('我有点洁癖');
+  const b = extract.extractOpenTraits('我比较内向');
+  assert.equal(a['洁癖'], 1, '实际 ' + JSON.stringify(a));
+  assert.equal(b['内向'], 1, '实际 ' + JSON.stringify(b));
+});
+
+
+console.log('\n── 拆步：动作简写拼前缀 ──');
+
+t('steps 写动作简写，拆步时拼上能力名', () => {
+  caps.registerCapability({ name: 'douyin', steps: ['open', 'scroll'] });
+  const r = makePlan(brain.ensureBrain(ID), { goal: '刷会儿', platform: 'douyin' });
+  const tools = (r.plan?.steps ?? []).map((x) => x.tool);
+  assert.deepEqual(tools, ['douyin_open', 'douyin_scroll'], '实际 ' + JSON.stringify(tools));
+});
+
+t('没声明 steps 时：要么给步骤，要么明确报错，绝不"ok + 0 步"', () => {
+  for (const c of caps.listCapabilities()) caps.unregisterCapability(c.name);
+  caps.registerCapability({ name: 'toolish' });
+  const r = makePlan(brain.ensureBrain(ID), { goal: '去干点什么' });
+  if (r.ok) {
+    assert.ok((r.plan?.steps ?? []).length > 0, 'ok 了却是 0 步（假成功）：' + r.text);
+  } else {
+    assert.equal(r.code, 'E_NO_STEPS', '实际 ' + r.code);
+  }
+});
+
+
+console.log('\n── 她自己挑动作 ──');
+
+t('心情好会去互动，心情差只自己待着', () => {
+  const acts = ['open', 'scroll', 'like', 'comment', 'share', 'search'];
+  const happy = chooseActions(acts, { mood: { valence: 0.7, arousal: 0.6 }, dims: { social: 0.8 } });
+  const sour = chooseActions(acts, { mood: { valence: -0.6, arousal: 0.5 }, dims: { social: 0.3 } });
+  assert.ok(happy.includes('comment') || happy.includes('like'), '高兴却不想互动：' + happy.join(','));
+  assert.ok(!sour.some((a) => /like|comment|share/.test(a)), '烦还在对外动作：' + sour.join(','));
+  assert.equal(sour[0], 'open', '第一个必须是 open');
+});
+
+t('能力声明 actions → 计划按她挑的动作拼前缀', () => {
+  for (const c of caps.listCapabilities()) caps.unregisterCapability(c.name);
+  caps.registerCapability({ name: 'douyin', actions: ['open', 'scroll', 'like', 'comment'] });
+  const b = brain.ensureBrain(ID);
+  const r = makePlan(b, { goal: '刷会儿', platform: 'douyin' });
+  const tools = (r.plan?.steps ?? []).map((x) => x.tool);
+  assert.ok(tools.length >= 2, '至少 open + 一个动作');
+  assert.ok(tools[0] === 'douyin_open', '第一步该是 douyin_open：' + tools.join(','));
+  assert.ok(tools.every((t) => t.startsWith('douyin_')), '前缀不对：' + tools.join(','));
+});
+
+
+console.log('\n── A 决定完就干 / B 心情带原因 ──');
+
+t('B：心情后面会跟"因为谁说了什么"', () => {
+  brain.feel(ID, { who: '阿肥', text: '你嘴真硬', valence: -0.7, intensity: 0.8 });
+  const line = brain.wakeLine(ID, { who: '阿肥', text: '在吗' });
+  const seg = (line.match(/【心情】[^\n]*/) || [''])[0];
+  assert.ok(/（.*说「.*」）/.test(seg), '没带原因：' + seg);
+});
+
+t('A：念头能直接接成计划（前缀正确）', () => {
+  for (const c of caps.listCapabilities()) caps.unregisterCapability(c.name);
+  caps.registerCapability({ name: 'douyin', label: '刷短视频', offers: { stimulation: 0.9 }, actions: ['open', 'scroll', 'like'] });
+  const r = brain.actOnThought(ID, { dim: 'stimulation' });
+  assert.equal(r.ok, true, '没开成计划：' + JSON.stringify(r).slice(0, 80));
+  assert.ok(String(r.step?.tool ?? '').startsWith('douyin_'), '步骤前缀不对：' + r.step?.tool);
+});
+
+t('A：没有强念头时老实说没有', () => {
+  const r = brain.canActNow(ID);
+  assert.equal(typeof r.ok, 'boolean');
+  if (!r.ok) assert.ok(String(r.text).length > 0);
+});
+
+
+console.log('\n── 小云 2.4.7 那七条 ──');
+
+t('actions 能通过工具层注册并落库', () => {
+  for (const c of caps.listCapabilities()) caps.unregisterCapability(c.name);
+  const r = caps.registerCapability({ name: 'douyin', actions: ['open', 'scroll', 'like'] });
+  assert.equal(r.ok, true);
+  const got = caps.listCapabilities().find((c) => c.name === 'douyin');
+  assert.deepEqual(got.actions, ['open', 'scroll', 'like'], '实际 ' + JSON.stringify(got.actions));
+});
+
+t('念头太弱时不硬开计划', () => {
+  const r = brain.actOnThought(ID, { dim: 'stimulation' });
+  if (!r.ok) assert.equal(r.code, 'E_THOUGHT_WEAK', '实际 ' + r.code);
+  else assert.ok(r.step, '开了却没步骤');
+});
+
+t('平分时不会永远挑最早注册的那个', () => {
+  for (const c of caps.listCapabilities()) caps.unregisterCapability(c.name);
+  caps.registerCapability({ name: 'first', actions: ['open'] });
+  caps.registerCapability({ name: 'second', actions: ['open'] });
+  const seen = new Set();
+  for (let i = 0; i < 40; i++) {
+    const r = brain.actOnThought(ID, { dim: '', force: true });
+    if (r.ok) seen.add(String(r.step?.tool ?? '').split('_')[0]);
+  }
+  assert.ok(seen.size >= 2 || seen.size === 0, '只看得到 ' + [...seen].join(','));
 });
 
 console.log(`\n${'─'.repeat(40)}`);

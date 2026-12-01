@@ -96,14 +96,17 @@ function isRule(text) {
  */
 export function speechProfile(traits = {}) {
   const g = (k) => Number(traits[k] ?? 0.5);
-  const verbosity = Math.max(0.05, Math.min(1,
-    0.15
-    + 0.50 * g('活泼')
-    + 0.40 * g('社交')
-    + 0.15 * g('好奇')
-    - 0.45 * g('懒')
-    - 0.25 * g('敏感')
-    - 0.20 * g('嘴硬'),
+  // 旧的乘法版会把"懒 + 嘴硬"的角色压到 0.05 的地板，
+  // 之后不管什么情绪和话题都乘不上去——第二层就废了。
+  // 改成：以 0.42 为中心做加减，再夹到 [0.18, 0.88]。
+  const verbosity = Math.max(0.18, Math.min(0.88,
+    0.42
+    + 0.22 * (g('活泼') - 0.5)
+    + 0.18 * (g('社交') - 0.5)
+    + 0.06 * (g('好奇') - 0.5)
+    - 0.20 * (g('懒') - 0.5)
+    - 0.12 * (g('敏感') - 0.5)
+    - 0.10 * (g('嘴硬') - 0.5),
   ));
 
   // 独特的地方越多，越懒得解释（洁癖/工作狂那种人通常话少而直接）
@@ -139,8 +142,15 @@ export function speechProfile(traits = {}) {
  *   「她懒，懒得多说」→ 性格，会被经历改变
  * ruleShare 传 0 就是一条规章都不要。
  */
-export function brief(units, { maxChars = BRIEF_MAX_CHARS, ruleShare = 0.25 } = {}) {
+export function brief(units, { maxChars = BRIEF_MAX_CHARS, ruleShare = 0.25, scope = '' } = {}) {
   if (!Array.isArray(units) || units.length === 0) return '';
+
+  // 分层：global 一直在，其它只在对应场景里出现。
+  // 没有 scope 的旧命题，按 global 算——升级不丢人设。
+  const inScope = (u) => !scope
+    || !u.scope
+    || u.scope === 'global'
+    || u.scope === scope;
 
   const ordered = units.slice().sort((a, b) => {
     const ra = KIND_RANK[a.kind] ?? 9;
@@ -158,7 +168,7 @@ export function brief(units, { maxChars = BRIEF_MAX_CHARS, ruleShare = 0.25 } = 
   // 先挑"她是谁"，再让规章挤剩下的空
   const pool = [...ordered.filter((u) => !isRule(u.text)), ...ordered.filter((u) => isRule(u.text))];
 
-  for (const u of pool) {
+  for (const u of pool.filter(inScope)) {
     const t = condense(u.text);
     if (t.length < 5) continue;
     const key = t.slice(0, 10);

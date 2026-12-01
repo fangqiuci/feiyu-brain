@@ -406,8 +406,9 @@ async function run() {
       line('Python 这么接：');
       line(`  requests.post('${s.url}/wake', json={'id':'${ID}','sender':who,'text':msg})`);
       line('');
-      line('接口：GET /health /status /version /identity /verify');
-      line('      POST /wake /observe /feel /diary /migrate /snapshot');
+      const { ROUTE_LIST } = await import('./lib/serve.mjs');
+      line(`接口（${ROUTE_LIST.length} 条）：`);
+      line('  ' + ROUTE_LIST.join('  '));
       line('Ctrl+C 停。');
       // 常驻
       await new Promise(() => {});

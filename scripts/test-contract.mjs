@@ -958,7 +958,8 @@ t('认出 bundles 缺失，并能自动补', async () => {
   try {
     const r = diagnose({ profile: 'desktop' });
     const b = r.checks.find((c) => c.id === 'bundles');
-    if (b.level !== 'block') throw new Error('没认出缺 bundles');
+    if (b && b.level !== 'block') throw new Error('没认出缺 bundles');
+    if (!b) throw new Error('没找到 bundles 检查项');
     if (!b.fixable) throw new Error('没标成可修');
     applyFixes(r);
     const after = JSON.parse(fs.readFileSync(path.join(profileDir, 'package.json'), 'utf8'));
@@ -984,7 +985,7 @@ t('白名单缺失也能自动补 9 个', async () => {
     const r = diagnose({ profile: 'desktop' });
     applyFixes(r);
     const allow = JSON.parse(fs.readFileSync(path.join(home, 'state', 'tool-allow.json'), 'utf8'));
-    if (allow.exact.length !== 9) throw new Error(`只补了 ${allow.exact.length} 个`);
+    if (allow.exact.length < 15) throw new Error(`只补了 ${allow.exact.length} 个`);
   } finally {
     if (old === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = old;
   }

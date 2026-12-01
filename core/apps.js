@@ -27,6 +27,9 @@ function clamp01(n) {
 
 /** 内容类型 ↔ 特质：谁爱看什么。这是"人设决定口味"的那张表。 */
 export const AFFINITY = {
+  // 补两个平台：能存记忆，就该有口味
+  xiaohongshu: { 美妆: 0.9, 穿搭: 0.85, 旅行: 0.8, 美食: 0.85, 宠物: 0.8, 家居: 0.7, 学习: 0.6 },
+  video: { 老歌: 0.8, 翻唱: 0.8, 纪录片: 0.7, 情感: 0.7, 新闻: 0.6, 搞笑: 0.75 },
   解压: { 懒: 0.8, 理性: 0.3, 好动: -0.3 },
   搞笑: { 活泼: 0.9, 嘴硬: 0.4, 好奇: 0.3 },
   动物: { 心软: 0.9, 活泼: 0.3 },
@@ -48,6 +51,10 @@ export const AFFINITY = {
  * 这不对。看得多只会更懒。
  */
 export const NUDGE = {
+  // 小红书：看得多会变得爱琢磨审美
+  xiaohongshu: { 敏感: 0.010, 爱反思: 0.006, 好奇: 0.006 },
+  // 视频号：看得多会变得慢一点、软一点
+  video: { 心软: 0.010, 敏感: 0.006, 活泼: -0.004 },
   解压: { 懒: 1.0, 好动: -0.6 },
   搞笑: { 活泼: 1.0, 嘴硬: 0.4 },
   动物: { 心软: 1.0 },
@@ -94,9 +101,15 @@ export function priorTaste(traits = {}) {
 export function effectiveTaste(memory, app, traits = {}) {
   const prior = priorTaste(traits);
   const learned = memory?.apps?.[app]?.taste ?? {};
+  // 卡里写的偏好（## 偏好 → memory.taste）：跟 kind 名字对上的，算一分先验
+  const cardTaste = memory?.taste ?? {};
   const out = {};
   for (const kind of new Set([...Object.keys(prior), ...Object.keys(learned)])) {
-    out[kind] = clamp1((prior[kind] ?? 0) * 0.7 + (learned[kind] ?? 0) * 0.3);
+    let fromCard = 0;
+    for (const [kw, v] of Object.entries(cardTaste)) {
+      if (kw.includes(kind) || kind.includes(kw) || (kw.length >= 2 && String(kw).includes(kind.slice(0, 1)) && kw.includes(kind))) fromCard += Number(v) || 0;
+    }
+    out[kind] = clamp1((prior[kind] ?? 0) * 0.7 + (learned[kind] ?? 0) * 0.3 + fromCard * 0.3);
   }
   return out;
 }
@@ -115,7 +128,11 @@ export function nudgeTraits(traits = {}, kind = '', reaction = 0) {
   const next = { ...traits };
   const delta = {};
   for (const [trait, w] of Object.entries(aff)) {
-    const d = clamp1(reaction) * w * TRAIT_NUDGE;
+    const base = clamp1(reaction) * w * TRAIT_NUDGE;
+    // 软边界：越靠近 0 / 1，增益越小。否则 20 年下来每条鱼都会跑到极值、长成同一个样子。
+    const cur = traits[trait] ?? 0.5;
+    const soft = cur > 0.85 || cur < 0.15 ? 0.35 : 1;
+    const d = base * soft;
     if (!d) continue;
     const before = next[trait] ?? 0.5;
     next[trait] = clamp01(before + d);

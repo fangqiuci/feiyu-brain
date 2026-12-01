@@ -52,7 +52,9 @@ export const CAPABILITY = {
 /** 不同归属默认给到哪一级。L4 永不默认。 */
 export const DEFAULT_SCOPE = {
   owned: [CAPABILITY.OBSERVE, CAPABILITY.OPERATE, CAPABILITY.DESTROY],
-  borrowed: [CAPABILITY.OBSERVE, CAPABILITY.OPERATE],
+  // 借来的设备只给「看」。打字/点击/按键会打到别人的窗口里，
+  // 要动手必须先显式升级（ownership='owned' 或经授权）。
+  borrowed: [CAPABILITY.OBSERVE],
   emulator: [CAPABILITY.OBSERVE, CAPABILITY.OPERATE, CAPABILITY.DESTROY],
 };
 

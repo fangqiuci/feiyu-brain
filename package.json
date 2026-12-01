@@ -1,7 +1,7 @@
 {
   "name": "feiyu-brain",
-  "version": "1.6.3",
-  "description": "给 AI 装一颗有记忆、有情绪、会变化的脑；带上嘴（外接 OneBot/官方）和手（点、打、滑、执行）。",
+  "version": "2.4.8",
+  "description": "一颗会变的脑子：自己会冒出念头、认软件的类、会试错；而且能离开 DSH 活。",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -45,7 +45,8 @@
     "examples/",
     "market/",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "scripts/"
   ],
   "dsh": {
     "bundle": {
@@ -71,6 +72,10 @@
     "test": "node selftest.mjs && node test-adapters.mjs",
     "demo": "node demo.mjs",
     "smoke": "node smoke.mjs",
-    "pack:check": "npm pack --dry-run"
+    "pack:check": "npm pack --dry-run",
+    "audit": "node scripts/audit.mjs",
+    "verify": "node selftest.mjs && node smoke.mjs && node scripts/audit.mjs && node scripts/test-serve.mjs && node scripts/test-dsh-plugin.mjs && node scripts/test-contract.mjs",
+    "test:serve": "node scripts/test-serve.mjs",
+    "map": "node scripts/starmap-easter.mjs"
   }
 }

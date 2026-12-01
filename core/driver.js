@@ -1,3 +1,5 @@
+import { resolveTarget } from './platforms.js';
+import { findDesktopApp, notInstalledHint } from './findapp.js';
 // 身体驱动：真的去开 App、真的去截图、真的去卸载。
 //
 // 三种驱动：
@@ -177,8 +179,11 @@ export class DesktopDriver {
           return ok({ evidence: `desktop:scroll:${delta}` });
         }
         case 'open_app': {
-          const target = action.target || action.package;
+          const raw = action.target || action.package;
+          const target = resolveTarget(raw, { android: false });
           if (!target) return fail('E_ARGS', 'open_app 需要 target');
+          // 名字 → 真的找得到才开；找不到就明说没装
+          if (!findDesktopApp(target)) return fail('E_NOT_INSTALLED', notInstalledHint(raw));
           await run('powershell', ['-NoProfile', '-Command', `Start-Process ${JSON.stringify(target)}`], { timeout: this.timeoutMs });
           return ok({ evidence: `desktop:start:${target}`, app: target });
         }
