@@ -74,7 +74,8 @@ export function linkConceptEpisodes(memory, term) {
     e.concept = t;
     // 有意义的经历不该被压成无意义的"记不清了"
     e.meaningful = true;
-    n += 1;
+    // 同一句连说几遍会被合并成一条，次数记在 repeat 上
+    n += Math.max(1, Number(e.repeat ?? 1));
     return true;
   };
   for (const e of memory.episodes ?? []) tag(e);
@@ -94,7 +95,9 @@ export function conceptAnswer(memory, term) {
   const t = norm(term);
   const c = conceptOf(memory, t);
   if (!c) {
-    const related = (memory.episodes ?? []).filter((e) => String(e.what ?? '').includes(t)).length;
+    const related = (memory.episodes ?? [])
+      .filter((e) => String(e.what ?? '').includes(t))
+      .reduce((a, e) => a + Math.max(1, Number(e.repeat ?? 1)), 0);
     return {
       known: false,
       term: t,

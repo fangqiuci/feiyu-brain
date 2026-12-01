@@ -122,7 +122,7 @@ export function effectiveTaste(memory, app, traits = {}) {
  *
  * @returns {{traits:object, delta:object}} 新的 traits 和各特质变化量
  */
-export function nudgeTraits(traits = {}, kind = '', reaction = 0) {
+export function nudgeTraits(traits = {}, kind = '', reaction = 0, { born = null, pull = 0.03, band = 0.3 } = {}) {
   const aff = NUDGE[kind];
   if (!aff || !reaction) return { traits, delta: {} };
   const next = { ...traits };
@@ -135,7 +135,16 @@ export function nudgeTraits(traits = {}, kind = '', reaction = 0) {
     const d = base * soft;
     if (!d) continue;
     const before = next[trait] ?? 0.5;
-    next[trait] = clamp01(before + d);
+    let v = clamp01(before + d);
+
+    // 橡皮筋：往她的出厂值拉一点，并且不许离出厂值太远。
+    // 没有这一层，4 万条内容刷下来，每条鱼都会跑到 0 或 1 —— 100 年后全变成同一条。
+    const b = born && Number.isFinite(Number(born[trait])) ? Number(born[trait]) : null;
+    if (b !== null) {
+      v = v + (b - v) * pull;
+      v = Math.max(b - band, Math.min(b + band, v));
+    }
+    next[trait] = clamp01(v);
     delta[trait] = Number((next[trait] - before).toFixed(4));
   }
   return { traits: next, delta };

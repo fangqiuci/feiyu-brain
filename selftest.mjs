@@ -21,6 +21,7 @@ import * as hbMod from './core/heartbeat.js';
 import * as trialMod from './core/trial.js';
 import * as storeMod from './store.js';
 import * as extract from './core/extract.js';
+import * as apps from './core/apps.js';
 import { brief, evolve, decay, shed, SHED_THRESHOLD } from './core/persona.js';
 import { styleVector, wakeReply, flowLevel, whimProbability, applyPatience, isOutburst } from './core/derive.js';
 import { attribute, LABELS, intercept } from './core/attribution.js';
@@ -1188,6 +1189,59 @@ t('平分时不会永远挑最早注册的那个', () => {
     if (r.ok) seen.add(String(r.step?.tool ?? '').split('_')[0]);
   }
   assert.ok(seen.size >= 2 || seen.size === 0, '只看得到 ' + [...seen].join(','));
+});
+
+
+console.log('\n── force 的边界（A 方案）──');
+
+t('force 跳过"不想动"，但跳不过"没手"', () => {
+  // 先清空能力：没手
+  for (const c of caps.listCapabilities()) caps.unregisterCapability(c.name);
+  const noHand = brain.actOnThought(ID, { force: true });
+  assert.equal(noHand.ok, false, '没手也开了计划？');
+  assert.equal(noHand.code, 'E_NO_CAPABILITY', '实际 ' + noHand.code);
+
+  // 给她一只手，再说"我不管，强行开"
+  caps.registerCapability({ name: 'douyin', actions: ['open', 'scroll'] });
+  const forced = brain.actOnThought(ID, { force: true });
+  assert.equal(forced.ok, true, '有手还开不出来：' + (forced.code ?? forced.text));
+  assert.ok(String(forced.step?.tool ?? '').startsWith('douyin_'), '步骤前缀不对');
+});
+
+
+console.log('\n── 出生强度：程度副词 ──');
+
+t('有点嘴硬不该等于 1.00', () => {
+  const t1 = extract.extractTraits('我有点嘴硬');
+  const t2 = extract.extractTraits('我非常嘴硬');
+  assert.ok(t1['嘴硬'] < 0.5, '有点 → ' + t1['嘴硬']);
+  assert.ok(t2['嘴硬'] > 0.55, '非常 → ' + t2['嘴硬']);
+  assert.ok(t2['嘴硬'] > t1['嘴硬'], '非常该比有点强');
+});
+
+t('20 年后特质还在出厂值附近（不漂到 0/1）', () => {
+  const born = brain.exportBrain(ID).persona?.traits ?? {};
+  const keys = Object.keys(born).filter((k) => Number(born[k]) > 0.2);
+  const far = keys.filter((k) => Math.abs(Number(born[k]) - Number(brain.exportBrain(ID).persona.traits[k])) > 0.25);
+  assert.equal(far.length, 0, '漂移：' + far.join(','));
+});
+
+
+console.log('\n── 100 年不会变成同一条鱼 ──');
+
+t('刷 500 条也不会跑出出厂值 ±0.31', () => {
+  const born = { 活泼: 0.3, 嘴硬: 0.7 };
+  let t = { ...born };
+  for (let i = 0; i < 500; i += 1) t = apps.nudgeTraits(t, '搞笑', 1, { born }).traits;
+  assert.ok(Math.abs(t['活泼'] - born['活泼']) <= 0.31, '活泼跑到 ' + t['活泼']);
+  assert.ok(Math.abs(t['嘴硬'] - born['嘴硬']) <= 0.31, '嘴硬跑到 ' + t['嘴硬']);
+});
+
+t('两条不同出厂的鱼，刷同样内容后仍然不同', () => {
+  const a = { 活泼: 0.2 }, b = { 活泼: 0.8 };
+  const ra = apps.nudgeTraits(a, '搞笑', 1, { born: a }).traits['活泼'];
+  const rb = apps.nudgeTraits(b, '搞笑', 1, { born: b }).traits['活泼'];
+  assert.ok(Math.abs(ra - rb) > 0.3, '刷完只差 ' + Math.abs(ra - rb).toFixed(2));
 });
 
 console.log(`\n${'─'.repeat(40)}`);

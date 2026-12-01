@@ -392,7 +392,8 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   const want = Array.isArray(opts?.sections) && opts.sections.length
     ? new Set(opts.sections.filter((s) => WAKE_SECTIONS.includes(s)))
     : new Set(WAKE_SECTIONS);
-  const budget = Number.isFinite(opts?.budget) ? Number(opts.budget) : Infinity;
+  // 100 年时旧版会拼到 900 字；默认给个上限，宿主仍可自己传 budget
+  const budget = Number.isFinite(opts?.budget) ? Number(opts.budget) : 700;
 
   const level = flowLevel(brain.state, { boredom: brain.drive.boredom });
   brain.state.flow = level;
@@ -533,7 +534,7 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   if (shift) seg.recent = `【最近】${shift.line}`;
   if (cue) {
     const hit = retrieve(cue, brain.memory);
-    if (hit.text) seg.memory = `【想到的】\n${hit.text}`;
+    if (hit.text) seg.memory = `【想到的】\n${String(hit.text).slice(0, 320)}`;
     // 「被想起来」也算提起：检索命中的记忆会续命，一直没人想起的才会老化
     if (hit.items?.length) touchByIds(brain.memory, hit.items.map((i) => i.id), nowMs());
 
@@ -682,6 +683,22 @@ export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
   if (doRemember && obs?.what) {
     // 反复出现的事 → 重要记忆，永不压扁
     const rep = detectRepeat(brain.memory, { who: obs.who ?? '', what: obs.what }, at);
+
+    // 连着说一样的话（5 分钟内）：算"又说了一遍"，不再新开一条经历。
+    // 以前每条都吃一份记忆预算，一个月能白攒几千条。
+    const lastEp = brain.memory.episodes[brain.memory.episodes.length - 1];
+    const lastAt = Number(lastEp?.at ?? lastEp?.t ?? 0);
+    const sameTalk = lastEp
+      && String(lastEp.who ?? '') === String(obs.who ?? '')
+      && String(lastEp.what ?? '') === String(obs.what ?? '')
+      && at - lastAt < 5 * 60 * 1000;
+
+    if (sameTalk) {
+      lastEp.repeat = Number(lastEp.repeat ?? 1) + 1;
+      lastEp.recallCount = Number(lastEp.recallCount ?? 0) + 1;
+      lastEp.at = at;
+      appendAudit(id, { kind: 'repeat-talk', what: String(obs.what).slice(0, 30), repeat: lastEp.repeat });
+    } else {
     const ep = addEpisode(brain.memory, {
       who: obs.who ?? '',
       what: obs.what,
@@ -701,7 +718,22 @@ export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
       appendAudit(id, { kind: 'important', count: rep.count, backfilled: back, what: String(obs.what).slice(0, 40) });
       void ep;
     }
+    }
   }
+
+  // 攒够就自己结算一次：宿主忘了调 feiyu_tick 也不会一直涨（2.5.0）
+  try {
+    const eps = brain.memory?.episodes?.length ?? 0;
+    const lastAuto = Number(brain.meta?.lastAutoSettle ?? 0);
+    const autoSettle = eps >= 240 && (at - lastAuto) > 6 * 60 * 60 * 1000;
+    if (autoSettle) {
+      brain.meta = brain.meta ?? {};
+      brain.meta.lastAutoSettle = at;
+      appendAudit(id, { kind: 'auto-settle', episodes: eps });
+      saveBrain(brain);
+      settleBrain(id, at);
+    }
+  } catch { /* 结算失败不影响这一条 */ }
 
   if (doRemember && ev.action) {
     const label = attribute(ev.action, brain.memory);
@@ -734,7 +766,7 @@ export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
     const reactionN = typeof rawReaction === 'number'
       ? rawReaction
       : (REACTION_SCORE[String(rawReaction ?? '')] ?? (Number(rawReaction) || 0));
-    const { traits: nextTraits, delta } = nudgeTraits(brain.persona.traits, ev.category ?? ev.kind ?? ev.app ?? '', reactionN);
+    const { traits: nextTraits, delta } = nudgeTraits(brain.persona.traits, ev.category ?? ev.kind ?? ev.app ?? '', reactionN, { born: brain.persona.bornTraits });
       if (Object.keys(delta).length) {
         brain.persona.traits = nextTraits;
         brain.self.style = styleVector(nextTraits);
@@ -879,6 +911,13 @@ export function settleBrain(id = DEFAULT_ID, now = nowMs()) {
         forgetDays,
         onArchive: (item, reason) => archived.push({ ...item, archiveReason: reason }),
       });
+    }
+
+    // 压扁的东西先结成卡片 —— 以前只在 ttlPolicy=summarize/archive 时才做，
+    // 默认配置下"卡片"这一层永远是空的，文档里写的 2 年记忆等于不存在。
+    if (archived.length >= 8) {
+      const card = makeCard(archived.slice(0, 24));
+      if (card) addCard(brain.memory, card);
     }
 
     // 原文一律留档：压扁的和遗忘的都写进 archive.jsonl

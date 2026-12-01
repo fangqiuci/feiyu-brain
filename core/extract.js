@@ -51,16 +51,52 @@ function countKeyword(text, words) {
  * 从人设卡正文抽出 traits（0~1）——**已知的 12 个维度**。
  * 这是"常见结果"的先验词表，不是封闭枚举；新维度由 extractOpenTraits 自己长。
  */
-export function extractTraits(cardText) {
-  const raw = {};
-  for (const [trait, words] of Object.entries(TRAIT_LEXICON)) {
-    raw[trait] = countKeyword(cardText, words);
+// 程度副词 → 强度系数。以前只数次数，然后拿"最多那个"归一成 1，
+// 结果卡里写一句"有点嘴硬"就是 1.00 —— 每条鱼的性格都是满格。
+const DEGREE = {
+  有点: 0.72, 有些: 0.75, 比较: 0.8, 稍微: 0.7, 不太: 0.6,
+  挺: 1.05, 蛮: 1.05, 很: 1.12, 相当: 1.15, 太: 1.15,
+  特别: 1.22, 非常: 1.25, 超级: 1.25, 超: 1.2, 极其: 1.3,
+};
+
+/** 次数 → 基础强度：一次出现只是"提过"，四次以上才算"这就是她" */
+function baseStrength(n) {
+  if (n <= 0) return 0;
+  if (n === 1) return 0.5;
+  if (n === 2) return 0.66;
+  if (n === 3) return 0.8;
+  return 0.92;
+}
+
+/** 每次命中，往回看 4 个字里有没有程度词，取平均 */
+function strengthOf(text, words) {
+  let n = 0;
+  let modSum = 0;
+  let modCount = 0;
+  for (const w of words) {
+    let at = 0;
+    while (true) {
+      const i = text.indexOf(w, at);
+      if (i < 0) break;
+      n += 1;
+      const before = text.slice(Math.max(0, i - 4), i);
+      const hit = Object.entries(DEGREE).find(([k]) => before.includes(k));
+      if (hit) { modSum += hit[1]; modCount += 1; }
+      at = i + w.length;
+    }
   }
-  const max = Math.max(1, ...Object.values(raw));
+  const mod = modCount ? modSum / modCount : 1;
+  return { n, mod };
+}
+
+export function extractTraits(cardText) {
+  const text = String(cardText ?? '');
   const traits = {};
-  for (const [trait, n] of Object.entries(raw)) {
-    const scaled = Math.pow(n / max, TRAIT_CURVE);
-    traits[trait] = Math.max(0.15, Math.min(1, scaled));
+  for (const [trait, words] of Object.entries(TRAIT_LEXICON)) {
+    const { n, mod } = strengthOf(text, words);
+    if (!n) { traits[trait] = 0.15; continue; }
+    const v = baseStrength(n) * mod;
+    traits[trait] = Math.max(0.15, Math.min(1, Number(v.toFixed(3))));
   }
   return traits;
 }

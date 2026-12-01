@@ -146,28 +146,29 @@ function writeYearShard(id, year, list) {
   // 多进程同时写同一个脑：每个进程内存里各有一份，
   // 直接整文件重写 = 后写的把先写的全盖掉（实测 3 进程丢 2/3）。
   // 所以落盘前先把它现在磁盘上的读回来，按 id 合并。
-  const onDisk = (() => {
-    try { return readYearShard(id, year); } catch { return []; }
-  })();
-  const merged = (() => {
+  // 读-合并-写 必须整段进锁：分片以前是裸的，30 进程并发会丢 0.6%
+  withLock(id, () => {
+    const onDisk = (() => {
+      try { return readYearShard(id, year); } catch { return []; }
+    })();
     const byId = new Map();
     const key = (e) => e?.id ?? `${e?.at ?? 0}|${String(e?.what ?? e?.text ?? '').slice(0, 24)}`;
     for (const e of onDisk) byId.set(key(e), e);
     for (const e of list) byId.set(key(e), e);
-    return [...byId.values()].sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
-  })();
+    const merged = [...byId.values()].sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
 
-  const tagged = merged.map((e) => (e && typeof e === 'object' ? { ...e, brainId: id } : e));
-  const body = `${tagged.map((e) => JSON.stringify(e)).join('\n')}\n`;
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, body, 'utf8');
-  for (let attempt = 0; ; attempt += 1) {
-    try { renameWithRetry(tmp, file); break; } catch (e) {
-      if (attempt >= 5) throw e;
-      const until = Date.now() + 20;
-      while (Date.now() < until) { /* 让出一下，等占用释放 */ }
+    const tagged = merged.map((e) => (e && typeof e === 'object' ? { ...e, brainId: id } : e));
+    const body = `${tagged.map((e) => JSON.stringify(e)).join('\n')}\n`;
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, body, 'utf8');
+    for (let attempt = 0; ; attempt += 1) {
+      try { renameWithRetry(tmp, file); break; } catch (e) {
+        if (attempt >= 5) throw e;
+        const until = Date.now() + 20;
+        while (Date.now() < until) { /* 让出一下，等占用释放 */ }
+      }
     }
-  }
+  });
   const ats = list.map((e) => Number(e.at) || 0).filter(Boolean);
   return {
     count: list.length,
@@ -214,20 +215,35 @@ const AUDIT_MAX_BYTES = 2 * 1024 * 1024;
  * 归档只增不减——50 万条鱼会堆到近 1 TB。
  * 所以超过 5 MB 就压成 .gz 换一个新的，旧的不删。
  */
-export function rotateArchive(file, limit = 5 * 1024 * 1024) {
+export function rotateArchive(file, limit = 5 * 1024 * 1024, keep = 8) {
   try {
     if (!fs.existsSync(file) || fs.statSync(file).size < limit) return;
     const stamp = new Date().toISOString().slice(0, 10);
     const gz = `${file}.${stamp}.${process.pid}.gz`;
     fs.writeFileSync(gz, gzipSync(fs.readFileSync(file)));
     fs.unlinkSync(file);
+
+    // 只留最近 keep 个包 —— 以前 gz 只增不删，20 年一条鱼能攒出几十 GB
+    const dir = path.dirname(file);
+    const base = path.basename(file);
+    const olds = fs.readdirSync(dir)
+      .filter((n) => n.startsWith(base + '.') && n.endsWith('.gz'))
+      .sort();
+    for (const n of olds.slice(0, Math.max(0, olds.length - keep))) {
+      try { fs.unlinkSync(path.join(dir, n)); } catch { /* 删不掉就算了 */ }
+    }
   } catch { /* 压不动就算了，别影响主流程 */ }
+}
+
+function auditDayFile(id, d = new Date()) {
+  return path.join(brainDir(id), 'audit', d.toISOString().slice(0, 10) + '.jsonl');
 }
 
 export function appendAudit(id, entry) {
   ensureDir(brainDir(id));
-  rotateArchive(auditFile(id));
-  const file = auditFile(id);
+  const dayDir = path.join(brainDir(id), 'audit');
+  ensureDir(dayDir);
+  const file = auditDayFile(id);
   // 轮转：审计只追加，长期跑会无限长（审查报告 B3）
   try {
     if (fs.existsSync(file) && fs.statSync(file).size > AUDIT_MAX_BYTES) {
@@ -237,12 +253,39 @@ export function appendAudit(id, entry) {
     }
   } catch { /* 转不过去就继续追加 */ }
   fs.appendFileSync(file, `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`, 'utf8');
+
+  // 每天一个文件；超过 45 天的压成 .gz 并只留最近 12 个
+  try {
+    const days = fs.readdirSync(dayDir).filter((n) => n.endsWith('.jsonl')).sort();
+    if (days.length > 45) {
+      const victim = path.join(dayDir, days[0]);
+      const gz = victim + '.gz';
+      fs.writeFileSync(gz, gzipSync(fs.readFileSync(victim)));
+      fs.unlinkSync(victim);
+      const gzs = fs.readdirSync(dayDir).filter((n) => n.endsWith('.jsonl.gz')).sort();
+      for (const n of gzs.slice(0, Math.max(0, gzs.length - 12))) {
+        try { fs.unlinkSync(path.join(dayDir, n)); } catch { /* 忽略 */ }
+      }
+    }
+  } catch { /* 清理失败不影响写入 */ }
 }
 
 export function readAudit(id, limit = 20) {
-  const file = auditFile(id);
-  if (!fs.existsSync(file)) return [];
-  const lines = fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean);
+  const dir = path.join(brainDir(id), 'audit');
+  const legacy = auditFile(id);
+  const files = [];
+  try {
+    if (fs.existsSync(dir)) {
+      for (const n of fs.readdirSync(dir).filter((x) => x.endsWith('.jsonl')).sort()) files.push(path.join(dir, n));
+    }
+  } catch { /* 忽略 */ }
+  if (fs.existsSync(legacy)) files.push(legacy); // 老档案还能读
+  if (!files.length) return [];
+  const all = [];
+  for (const f of files) {
+    try { all.push(...fs.readFileSync(f, 'utf8').trim().split('\n').filter(Boolean)); } catch { /* 跳过坏文件 */ }
+  }
+  const lines = all;
   return lines.slice(-limit).map((l) => {
     try { return JSON.parse(l); } catch { return { raw: l }; }
   });
@@ -362,7 +405,11 @@ export function listYears(id) {
  * 三个进程同时写同一个脑时，各自内存里有一份，"读-改-写"必然互相覆盖。
  * 加锁串行化之后，每次写都能看见别人刚写的东西。
  */
+// 同一进程里可重入：saveBrain 持有锁时，写分片不该再抢一次（以前会自锁 5 秒）
+const HELD_LOCKS = new Set();
+
 function withLock(id, fn) {
+  if (HELD_LOCKS.has(id)) return fn();
   if (!fs.existsSync(brainDir(id))) ensureDir(brainDir(id));
   const lock = path.join(brainDir(id), '.lock');
   const deadline = Date.now() + 5000;
@@ -382,9 +429,11 @@ function withLock(id, fn) {
     }
   }
   if (fd === null) return fn(); // 拿不到锁也别卡死，退回无锁写
+  HELD_LOCKS.add(id);
   try {
     return fn();
   } finally {
+    HELD_LOCKS.delete(id);
     try { fs.closeSync(fd); } catch { /* 忽略 */ }
     try { fs.unlinkSync(lock); } catch { /* 忽略 */ }
   }
@@ -397,7 +446,12 @@ export function saveBrain(brain) {
 function saveBrainUnlocked(brain) {
   const file = brainFile(brain.id);
   try {
-    if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.bak`);
+    // 备份只在小档时做：大档每次复制等于把磁盘占用翻倍（100 年单鱼 1.7MB → 85TB/5000 万）
+    if (fs.existsSync(file) && fs.statSync(file).size < 512 * 1024) {
+      fs.copyFileSync(file, `${file}.bak`);
+    } else if (fs.existsSync(`${file}.bak`) && fs.statSync(`${file}.bak`).size > 2 * 1024 * 1024) {
+      fs.unlinkSync(`${file}.bak`); // 早期留下的巨大备份也清掉
+    }
   } catch { /* 备份失败不影响写入 */ }
 
   // ── 经历按年分片，不进 brain.json ──
