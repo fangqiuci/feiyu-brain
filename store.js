@@ -1,4 +1,4 @@
-import { gzipSync } from 'node:zlib';
+import { gzipSync, gunzipSync } from 'node:zlib';
 // 落盘：<dataDir>/brains/<id>/ 下的一组 JSON。
 //
 // 发布成包之后，路径不能写死到仓库里——宿主可能是任意目录。
@@ -218,8 +218,9 @@ const AUDIT_MAX_BYTES = 2 * 1024 * 1024;
 export function rotateArchive(file, limit = 5 * 1024 * 1024, keep = 8) {
   try {
     if (!fs.existsSync(file) || fs.statSync(file).size < limit) return;
-    const stamp = new Date().toISOString().slice(0, 10);
-    const gz = `${file}.${stamp}.${process.pid}.gz`;
+    // 带毫秒 + 随机尾巴：同一天同进程压两次不会覆盖（以前 ROUND-4 只剩 1 个包）
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const gz = `${file}.${stamp}.${process.pid}.${Math.random().toString(36).slice(2, 6)}.gz`;
     fs.writeFileSync(gz, gzipSync(fs.readFileSync(file)));
     fs.unlinkSync(file);
 
@@ -276,14 +277,17 @@ export function readAudit(id, limit = 20) {
   const files = [];
   try {
     if (fs.existsSync(dir)) {
-      for (const n of fs.readdirSync(dir).filter((x) => x.endsWith('.jsonl')).sort()) files.push(path.join(dir, n));
+      for (const n of fs.readdirSync(dir).filter((x) => x.endsWith('.jsonl') || x.endsWith('.jsonl.gz')).sort()) files.push(path.join(dir, n));
     }
   } catch { /* 忽略 */ }
   if (fs.existsSync(legacy)) files.push(legacy); // 老档案还能读
   if (!files.length) return [];
   const all = [];
   for (const f of files) {
-    try { all.push(...fs.readFileSync(f, 'utf8').trim().split('\n').filter(Boolean)); } catch { /* 跳过坏文件 */ }
+    try {
+      const raw = f.endsWith('.gz') ? gunzipSync(fs.readFileSync(f)).toString('utf8') : fs.readFileSync(f, 'utf8');
+      all.push(...raw.trim().split('\n').filter(Boolean));
+    } catch { /* 跳过坏文件 */ }
   }
   const lines = all;
   return lines.slice(-limit).map((l) => {
@@ -419,7 +423,10 @@ function withLock(id, fn) {
       fd = fs.openSync(lock, 'wx');
       break;
     } catch (e) {
-      if (e.code !== 'EEXIST') throw e;
+      // Windows 上并发打开同一个锁文件会 EPERM/EBUSY/EACCES —— 以前直接 throw，
+      // 30 进程实测能打死 12 个（EPERM: operation not permitted, open '.lock'）
+      const retryable = e.code === 'EEXIST' || e.code === 'EPERM' || e.code === 'EBUSY' || e.code === 'EACCES';
+      if (!retryable) throw e;
       // 陈旧锁（进程死了没删）：超过 10 秒就当它没用
       try {
         if (Date.now() - fs.statSync(lock).mtimeMs > 10000) { fs.unlinkSync(lock); continue; }
@@ -446,11 +453,15 @@ export function saveBrain(brain) {
 function saveBrainUnlocked(brain) {
   const file = brainFile(brain.id);
   try {
-    // 备份只在小档时做：大档每次复制等于把磁盘占用翻倍（100 年单鱼 1.7MB → 85TB/5000 万）
-    if (fs.existsSync(file) && fs.statSync(file).size < 512 * 1024) {
-      fs.copyFileSync(file, `${file}.bak`);
-    } else if (fs.existsSync(`${file}.bak`) && fs.statSync(`${file}.bak`).size > 2 * 1024 * 1024) {
-      fs.unlinkSync(`${file}.bak`); // 早期留下的巨大备份也清掉
+    // 备份：小档每次写；大档最多 10 分钟一次（不然 5000 万条白占 85TB）。
+    // 但绝不能"大档就永远不备份"——单坏恢复全靠它。
+    if (fs.existsSync(file)) {
+      const size = fs.statSync(file).size;
+      const bak = `${file}.bak`;
+      const bakAge = fs.existsSync(bak) ? Date.now() - fs.statSync(bak).mtimeMs : Infinity;
+      if (size < 512 * 1024 || bakAge > 10 * 60 * 1000) {
+        fs.copyFileSync(file, bak);
+      }
     }
   } catch { /* 备份失败不影响写入 */ }
 

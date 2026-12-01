@@ -20,7 +20,7 @@ import { expressiveness, expressLine, topicFit } from './core/audience.js';
 import { desireToReply, desireLine } from './core/desire.js';
 import { motivation, behaviorVector, DIMS } from './core/need.js';
 import { pulse as heartbeatPulse, markDone, dropThought, topThought, thoughtLine, boredomGrowth } from './core/heartbeat.js';
-import { makePlan, stepPlan, approveStep, finishPlan } from './lib/plan.mjs';
+import { makePlan, stepPlan, finishPlan } from './lib/plan.mjs';
 import { buildIntent } from './lib/intent.mjs';
 import { recordAttempt, trialStats, rankInKind } from './core/trial.js';
 import { listCapabilities, useBrain } from './lib/capabilities.mjs';
@@ -443,6 +443,10 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   // 心情段：还没学会词的时候不能说"不知道"，要给出身体感受——
   // 否则只要心情的宿主会拿到一个空段。
   const mood = brain.affect?.mood;
+  // 宿主可能只要心情（sections:['mood']）；平静时也要给一句，不能给空串
+  if (mood === '平静' && Array.isArray(opts?.sections) && opts.sections.includes('mood')) {
+    seg.mood = '【心情】心里挺静，没什么起伏。';
+  }
   if (mood && mood !== '平静') {
     seg.mood = mood === '说不上来'
       ? `【心情】${emotion.describeSensation([brain.affect.p ?? 0, brain.affect.a ?? 0, brain.affect.d ?? 0])}`
@@ -766,7 +770,7 @@ export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
     const reactionN = typeof rawReaction === 'number'
       ? rawReaction
       : (REACTION_SCORE[String(rawReaction ?? '')] ?? (Number(rawReaction) || 0));
-    const { traits: nextTraits, delta } = nudgeTraits(brain.persona.traits, ev.category ?? ev.kind ?? ev.app ?? '', reactionN, { born: brain.persona.bornTraits });
+    const { traits: nextTraits, delta } = nudgeTraits(brain.persona.traits, ev.category ?? ev.kind ?? ev.app ?? '', reactionN, { born: brain.persona.bornTraits ?? brain.persona.traits });
       if (Object.keys(delta).length) {
         brain.persona.traits = nextTraits;
         brain.self.style = styleVector(nextTraits);
@@ -2730,9 +2734,9 @@ export function compareInKind(id = DEFAULT_ID, kind = '', apps = []) {
  *
  * 放 Map 里的后果有两个：边车调不到、进程一重启就全丢。
  */
-export function startPlan(id = DEFAULT_ID, { goal = '', platform = '', maxSteps = 8 } = {}) {
+export function startPlan(id = DEFAULT_ID, { goal = '', platform = '', maxSteps = 8, steps = null } = {}) {
   const b = ensureBrain(id);
-  const r = makePlan(b, { goal, platform, maxSteps });
+  const r = makePlan(b, { goal, platform, maxSteps, steps });
   if (!r.ok) return r;
   b.plans = b.plans ?? {};
   b.plans[r.plan.id] = r.plan;
@@ -2753,15 +2757,6 @@ export function nextPlan(id = DEFAULT_ID, planId = '', { ok = true, result = '' 
   }
   saveBrain(b);
   return { ok: true, text: r.text, done: Boolean(r.done), step: r.step ?? null, needsApproval: Boolean(r.needsApproval) };
-}
-
-export function approvePlanStep(id = DEFAULT_ID, planId = '', { index = -1, all = false } = {}) {
-  const b = ensureBrain(id);
-  const p = b.plans?.[planId];
-  if (!p) return { ok: false, code: 'E_NO_PLAN', text: '没有这个计划 id' };
-  const r = approveStep(p, all ? -1 : index);
-  saveBrain(b);
-  return r;
 }
 
 export function finishPlanFor(id = DEFAULT_ID, planId = '', { outcome = '' } = {}) {

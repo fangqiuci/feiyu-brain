@@ -49,7 +49,12 @@ for (const raw of src.split('tool({').slice(1)) {
 }
 
 /* ── ③ 撞 id ── */
-for (const f of ['core/expectation.js', 'core/threads.js', 'core/heartbeat.js', 'core/memory.js', 'store.js', 'index.js']) {
+const scanFiles = [
+    'core/expectation.js', 'core/threads.js', 'core/heartbeat.js', 'core/memory.js',
+    'store.js', 'index.js',
+    ...fs.readdirSync(path.join(ROOT, 'lib')).filter((n) => n.endsWith('.mjs')).map((n) => 'lib/' + n),
+  ];
+  for (const f of scanFiles) {
   const p = path.join(ROOT, f);
   if (!fs.existsSync(p)) continue;
   const t = fs.readFileSync(p, 'utf8');
