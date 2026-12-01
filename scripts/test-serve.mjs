@@ -89,5 +89,5 @@ s.close?.();
 console.log(`\n${'─'.repeat(40)}`);
 console.log(`通过 ${pass} 项，失败 ${fails.length} 项`);
 if (fails.length) { fails.forEach((f) => console.log('  ✘ ' + f)); process.exit(1); }
-console.log('边车 20 条路由可用 ✔（19 协议 + 面板）');
+console.log('边车 21 条路由可用 ✔（20 协议 + 面板）');
 process.exit(0);

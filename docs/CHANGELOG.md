@@ -1,8 +1,22 @@
 # 更新日志
 
-从 1.6.0 到 2.4.8。
+从 1.6.0 到 2.4.9。
 
 ---
+
+## 2.4.9（2026-12-01）
+
+**小云 2.4.8 报的五条：一条 500、一条假接口、三条数字。**
+
+- **① `/act` 参数源接错**：分发器是 `handler(q, body)`，我写成了 `async (body)` —— 拿到的是 query。
+  于是 `id/action/force` 全无效：id 落 default 找不到卡 → 500；`force` 是字符串 `"true"`，`=== true` 永远不成立。
+  已改成 `async (_q, body)`，并做 `force === true || force === 'true'`。实测 `do` 能进分支。
+- **⑤ `/plan` 不收 maxSteps**：只有 `/act` 传，HTTP 侧永远吃默认 8。已接。
+- **② verify 转红**：audit 拿 `{action:"now"}` 当最小样例，空脑子必然 `ok:false` 被判失败。
+  新增 `EXPECT_MAYFAIL`（`feiyu_act` 允许老实返回 false，只要不抛错）。
+- **③ `approve` 是假接口**：`approvePlanStep` / `/plan action=approve` / `feiyu_plan approve` 都还在，
+  但 `stepPlan` 已经不看 `approved` —— 回执是真的，作用是零。已改成明确拒绝（`E_NO_APPROVAL`），并删掉 schema 里的死参数。
+- **④ 数字打架**：selftest 实际 135、日志写 134；test-serve 说"19 协议+面板"，实际 20 协议 + 面板。已统一。
 
 ## 2.4.8（2026-12-01）
 

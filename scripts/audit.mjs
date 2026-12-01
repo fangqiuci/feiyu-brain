@@ -94,7 +94,9 @@ for (const m of readme.matchAll(/(\d+)\s*个\*?\*?工具/g)) {
     feiyu_snapshot: { action: 'list' }, feiyu_diary: { action: 'read' }, feiyu_app: { action: 'screenshot' },
   };
   // 这两种 ok=false 是正常业务（没注册能力 / 今天没写日记），不算问题
-  const EXPECTED_FAIL = new Set(['feiyu_plan', 'feiyu_diary']);
+  // 这些工具在空脑子下会老实返回 ok:false —— 只要不抛错就算通
+const EXPECT_MAYFAIL = new Set(['feiyu_act']);
+const EXPECTED_FAIL = new Set(['feiyu_plan', 'feiyu_diary']);
 
   for (const t of list) {
     const args = MIN[t.name];
@@ -102,7 +104,7 @@ for (const m of readme.matchAll(/(\d+)\s*个\*?\*?工具/g)) {
     try {
       const r = await t.execute(args);
       if (!r || typeof r !== 'object') problems.push(`${t.name}: 返回不是对象`);
-      else if (r.ok === false && !EXPECTED_FAIL.has(t.name)) problems.push(`${t.name}: ok=false → ${String(r.text ?? '').slice(0, 40)}`);
+      else if (r.ok === false && !EXPECTED_FAIL.has(t.name) && !EXPECT_MAYFAIL.has(t.name)) problems.push(`${t.name}: ok=false → ${String(r.text ?? '').slice(0, 40)}`);
     } catch (e) {
       problems.push(`${t.name}: 抛异常 → ${e.message.slice(0, 60)}`);
     }
