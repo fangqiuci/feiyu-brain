@@ -22,6 +22,7 @@ import * as trialMod from './core/trial.js';
 import * as storeMod from './store.js';
 import * as extract from './core/extract.js';
 import * as apps from './core/apps.js';
+import * as apol from './core/apology.js';
 import { brief, evolve, decay, shed, SHED_THRESHOLD } from './core/persona.js';
 import { styleVector, wakeReply, flowLevel, whimProbability, applyPatience, isOutburst } from './core/derive.js';
 import { attribute, LABELS, intercept } from './core/attribution.js';
@@ -1242,6 +1243,135 @@ t('两条不同出厂的鱼，刷同样内容后仍然不同', () => {
   const ra = apps.nudgeTraits(a, '搞笑', 1, { born: a }).traits['活泼'];
   const rb = apps.nudgeTraits(b, '搞笑', 1, { born: b }).traits['活泼'];
   assert.ok(Math.abs(ra - rb) > 0.3, '刷完只差 ' + Math.abs(ra - rb).toFixed(2));
+});
+
+
+console.log('\n── 人格漂移四源 ──');
+
+const runLife = (id, text, valence, weeks) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'drift-' + id + '-'));
+  brain.configure({ dataDir: tmp, ttlPolicy: 'summarize' });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是阿鱼。\n- 我有点嘴硬\n- 我很活泼', cardName: '阿鱼' });
+  let now = Date.now();
+  for (let w = 1; w <= weeks; w += 1) {
+    now += 7 * 86400000;
+    for (let i = 0; i < 6; i += 1) brain.observe(id, { who: 'x', text: text + ' ' + w + '_' + i });
+    brain.feel(id, { who: 'x', text, valence, intensity: 0.8 });
+    brain.settleBrain(id, now);
+  }
+  return brain.exportBrain(id).persona.traits;
+};
+
+t('长期被凶 → 敏感/嘴硬上升，心软不涨', () => {
+  const t1 = runLife('dr_neg', '你真没用，滚开', -0.8, 13);
+  const born = { 敏感: 0.15, 嘴硬: 0.36, 心软: 0.15 };
+  assert.ok(Number(t1['敏感']) > born['敏感'] + 0.03, '敏感只到 ' + t1['敏感']);
+  assert.ok(Number(t1['心软']) < born['心软'] + 0.02, '心软被凶还涨到 ' + t1['心软']);
+});
+
+t('长期被照顾 → 心软/社交上升', () => {
+  const t2 = runLife('dr_pos', '吃饭了吗，照顾好自己', 0.7, 13);
+  assert.ok(Number(t2['心软']) > 0.19, '心软只到 ' + t2['心软']);
+  assert.ok(Number(t2['社交']) > 0.16, '社交只到 ' + t2['社交']);
+});
+
+t('漂一辈子也不会跑出出厂值 ±0.31', () => {
+  const t3 = runLife('dr_long', '你真没用，滚开', -0.8, 60);
+  assert.ok(Number(t3['敏感']) <= 0.15 + 0.31, '敏感跑到 ' + t3['敏感']);
+  assert.ok(Number(t3['嘴硬']) <= 0.36 + 0.31, '嘴硬跑到 ' + t3['嘴硬']);
+});
+
+
+console.log('\n── 记仇 / 道歉 / 消退 ──');
+
+const mkG = (id) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), id + '-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  return id;
+};
+
+t('严重的会记账，记忆也更牢', () => {
+  const id = mkG('gr_sev');
+  brain.observe(id, { who: '阿肥', text: '你就是个废物' });
+  const lv = brain.grudges(id).list[0]?.level ?? 0;
+  const w = brain.exportBrain(id).memory.episodes.slice(-1)[0]?.emotionalWeight ?? 0;
+  assert.ok(lv >= 0.4, '账只有 ' + lv);
+  assert.ok(w >= 0.4, '记忆权重只有 ' + w);
+});
+
+t('开玩笑不记账', () => {
+  const id = mkG('gr_joke');
+  brain.observe(id, { who: '小云', text: '哈哈逗你玩的' });
+  assert.equal(brain.grudges(id).list.length, 0, JSON.stringify(brain.grudges(id).list));
+});
+
+t('道歉会降一半以上', () => {
+  const id = mkG('gr_apo');
+  brain.observe(id, { who: '阿肥', text: '你就是个废物' });
+  const before = brain.grudges(id).list[0].level;
+  brain.observe(id, { who: '阿肥', text: '对不起，那天是我不好' });
+  const after = brain.grudges(id).list[0]?.level ?? 0;
+  assert.ok(after < before * 0.7, before + ' → ' + after);
+});
+
+t('道歉之后又有三次好来往 → 自己愿意放下', () => {
+  const id = mkG('gr_forgive');
+  brain.observe(id, { who: '阿肥', text: '你就是个废物' });
+  brain.observe(id, { who: '阿肥', text: '对不起，那天是我不好' });
+  for (let i = 0; i < 3; i += 1) brain.observe(id, { who: '阿肥', text: '一起吃饭吧' + i, valence: 0.6 });
+  const rec = brain.grudges(id).list[0];
+  assert.ok(!rec || rec.forgiven || rec.level < 0.15, '还没放下：' + JSON.stringify(rec));
+});
+
+t('见到欠账的人，情绪起点更低', () => {
+  const id = mkG('gr_mood');
+  brain.observe(id, { who: '阿肥', text: '你就是个废物' });
+  brain.feel(id, { who: '阿肥', text: '在吗', valence: -0.2, intensity: 0.4 });
+  const pBad = brain.exportBrain(id).affect.p;
+  const id2 = mkG('gr_mood2');
+  brain.feel(id2, { who: '路人', text: '在吗', valence: -0.2, intensity: 0.4 });
+  const pNeutral = brain.exportBrain(id2).affect.p;
+  assert.ok(pBad < pNeutral, '记仇的 ' + pBad + ' 不该高于 ' + pNeutral);
+});
+
+
+console.log('\n── 道歉诚意 ──');
+
+t('真诚 / 敷衍 / 说不准 三档分得开', () => {
+  const A = apol.judgeApology('真的对不起，我不该那样说你，以后不会了');
+  const B2 = apol.judgeApology('行行行，都是我错行了吧');
+  const C = apol.judgeApology('对不起');
+  assert.equal(A.perceived, '真诚', '实际 ' + A.perceived);
+  assert.equal(B2.perceived, '敷衍', '实际 ' + B2.perceived);
+  assert.equal(C.perceived, '说不准', '实际 ' + C.perceived);
+});
+
+t('敷衍的道歉不降反而升', () => {
+  const id = 'apo_fake_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'apo-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  brain.observe(id, { who: '阿肥', text: '你就是个废物' });
+  const before = brain.grudges(id).list[0].level;
+  brain.observe(id, { who: '阿肥', text: '行行行，都是我错行了吧' });
+  const after = brain.grudges(id).list[0].level;
+  assert.ok(after > before, before + ' → ' + after);
+});
+
+t('拿不准时会问她该问的人，回答后账会降', () => {
+  const id = 'apo_ask_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'apo2-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  brain.observe(id, { who: '阿肥', text: '你就是个废物' });
+  brain.observe(id, { who: '阿肥', text: '对不起' });
+  const q = brain.questions(id).list[0];
+  assert.ok(q, '没生成问题：' + JSON.stringify(brain.questions(id)));
+  const before = brain.grudges(id).list[0].level;
+  brain.answer(id, q.id, { accept: true });
+  const after = brain.grudges(id).list[0].level;
+  assert.ok(after < before, before + ' → ' + after);
 });
 
 console.log(`\n${'─'.repeat(40)}`);

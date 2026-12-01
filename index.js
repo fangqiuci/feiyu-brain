@@ -35,6 +35,8 @@ import { composeNarrative, narrativeChanged, NARRATIVE_MAX } from './core/self.j
 import { createContract, markAbsent as markAbsentContract, clearAbsent as clearAbsentRelation, relationLine, isAbsent } from './core/relation.js';
 import { attribute, LABELS } from './core/attribution.js';
 import { check } from './core/invariants.js';
+import { assessSeverity, fileGrievance, noteApology, forgive as forgivePerson, grudgeLevel, grudgeMoodOffset, grudgesOf, questionsOf, answerQuestion } from './core/grievance.js';
+import { computeDrift, applyDrift, biasOf, DRIFT_INTERVAL } from './core/drift.js';
 import { toCue, toObservation, shouldObserve, normalizeEvent } from './core/event.js';
 import * as emotion from './core/emotion.js';
 import { makeCard, addCard, shouldCompact } from './core/memory.js';
@@ -703,9 +705,14 @@ export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
       lastEp.at = at;
       appendAudit(id, { kind: 'repeat-talk', what: String(obs.what).slice(0, 30), repeat: lastEp.repeat });
     } else {
+    // 情绪权重：越严重的事记得越牢（这是"记仇"的记忆侧）
+    const sev = assessSeverity(brain, { who: obs.who ?? '', text: obs.what, valence: ev.valence ?? 0, intensity: ev.intensity ?? 0.5 });
+
     const ep = addEpisode(brain.memory, {
       who: obs.who ?? '',
       what: obs.what,
+      emotionalWeight: sev.severity,
+      ...(sev.severity >= 0.25 ? { expiresAt: at + Math.round((21 + sev.severity * 180) * 86400000) } : {}),
       feel: ev.feel ?? '',
       mood: ev.mood ?? brain.affect.mood,
       emotion: ev.emotion ?? brain.affect.a,
@@ -716,6 +723,25 @@ export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
       source: 'live',
       ...(rep.important ? { important: true, longTerm: true, importantCount: rep.count, importantSample: rep.sample } : {}),
     }, at);
+    // 记仇 / 道歉
+    try {
+      if (sev.apology && obs.who) {
+        const a = noteApology(brain, obs.who, obs.what, at);
+        appendAudit(id, { kind: 'apology', who: obs.who, left: a.ok ? a.left : 0 });
+      } else if (obs.who && Number(ev.valence ?? 0) > 0.2 && brain.meta?.grudges?.[obs.who]) {
+        // 道歉过后又有了几次好来往：她自己愿意重新深交
+        const rec = brain.meta.grudges[obs.who];
+        rec.posAfterApology = Number(rec.posAfterApology ?? 0) + 1;
+        if (rec.apologies > 0 && rec.posAfterApology >= 3 && !rec.forgiven) {
+          forgivePerson(brain, obs.who, { reason: '道歉过，也重新来往了' });
+          appendAudit(id, { kind: 'forgive', who: obs.who, reason: 'posAfterApology>=3' });
+        }
+      } else if (sev.severity >= 0.25 && obs.who) {
+        const g = fileGrievance(brain, obs.who, sev.severity, obs.what, at);
+        if (g) appendAudit(id, { kind: 'grievance', who: obs.who, level: g.level, severity: sev.severity });
+      }
+    } catch { /* 账记不下不影响主流程 */ }
+
     if (rep.important) {
       // 追溯：之前提过的同话题也转重要，别让前两次被压成卡片
       const back = markImportantByTopic(brain.memory, { who: obs.who ?? '', what: obs.what }, at);
@@ -932,6 +958,13 @@ export function settleBrain(id = DEFAULT_ID, now = nowMs()) {
       brain.memory.forgotten = brain.memory.forgotten.slice(-500);
     }
 
+    // 长期没人说话：记下天数，漂移要用
+    try {
+      brain.drive = brain.drive ?? {};
+      const lastActive = Number(brain.drive.lastActive ?? now);
+      brain.drive.idleDays = Math.floor(Math.max(0, now - lastActive) / 86400000);
+    } catch { /* 忽略 */ }
+
     // 无聊会涨：没人找她、也没事干，它就往上爬（爬满就"闲得发慌"）
     try {
       const daysSince = Math.max(0, (now - (Number(brain.drive?.lastActive) || now)) / 86400000);
@@ -955,6 +988,24 @@ export function settleBrain(id = DEFAULT_ID, now = nowMs()) {
         }
       }
     } catch { /* 拉不动就算了 */ }
+
+    // 人格漂移（四源：长期情绪 / 重复经历 / 重要记忆 / 长期状态）
+    // 单次不改，只在这里、每 7 天结算一次
+    try {
+      const lastDrift = Number(brain.meta?.lastDriftAt ?? 0);
+      if (now - lastDrift >= DRIFT_INTERVAL) {
+        const { delta: want, why } = computeDrift(brain);
+        const applied = applyDrift(brain, want);
+        if (Object.keys(applied).length) {
+          brain.self = brain.self ?? {};
+          brain.self.style = styleVector(brain.persona.traits);
+          brain.self.styleName = dominantStyle(brain.self.style);
+          brain.meta = brain.meta ?? {};
+          brain.meta.lastDriftAt = now;
+          appendAudit(id, { kind: 'persona-drift', applied, why });
+        }
+      }
+    } catch (e) { logOnce('[brain] 人格漂移算失败（已忽略）：' + (e?.message ?? e)); }
 
     // 落空：到了日子还没兑现的，算"凉"——不是被骂那种难过，是慢慢凉
     try {
@@ -1144,6 +1195,27 @@ export function tryBody(id = DEFAULT_ID, action = {}) {
  */
 export function feel(id = DEFAULT_ID, event = {}, opts = {}) {
   const r = feelInner(id, event, opts);
+
+  // 见到"欠账的人"：情绪起点就偏（严重程度决定偏多少）
+  try {
+    const b0 = ensureBrain(id);
+    const who0 = String(event?.who ?? event?.sender ?? '');
+    if (who0 && b0.affect) {
+      const off = grudgeMoodOffset(b0, who0);
+      if (off.p) b0.affect.p = Number(Math.max(-1, Math.min(1, Number(b0.affect.p ?? 0) + off.p)).toFixed(3));
+      if (off.a) b0.affect.a = Number(Math.max(-1, Math.min(1, Number(b0.affect.a ?? 0) + off.a)).toFixed(3));
+    }
+  } catch { /* 忽略 */ }
+
+  // 长期情绪的底色：只偏"状态"，不改人格
+  try {
+    const b0 = ensureBrain(id);
+    const bias = biasOf(b0);
+    if ((bias.p || bias.a) && b0.affect) {
+      b0.affect.p = Number(Math.max(-1, Math.min(1, Number(b0.affect.p ?? 0) + bias.p * 0.3)).toFixed(3));
+      b0.affect.a = Number(Math.max(-1, Math.min(1, Number(b0.affect.a ?? 0) + bias.a * 0.3)).toFixed(3));
+    }
+  } catch { /* 偏置失败不影响主流程 */ }
   try {
     const brain = ensureBrain(id);
     const b = brain.meta ?? {};
@@ -1167,6 +1239,21 @@ export function feel(id = DEFAULT_ID, event = {}, opts = {}) {
       b.targets = b.targets && typeof b.targets === 'object' ? b.targets : {};
       const t = b.targets[who] ?? { p: 0.5, hits: 0 };
       const v = Number(event?.valence ?? 0);
+
+      // 长期情绪均值（漂移 + 状态偏置都要用）：指数滑动平均，约等于近 30 天
+      // 注意：必须写在 brain.affect 上 —— 之前写在了 meta 上，biasOf 永远读不到
+      {
+        const aff = brain.affect;
+        if (aff) {
+          const prev = aff.avg ?? { p: 0, a: 0, samples: 0 };
+          const k = 1 / Math.min(30, (Number(prev.samples) || 0) + 1);
+          aff.avg = {
+            p: Number(((Number(prev.p) || 0) * (1 - k) + Number(r?.pad?.[0] ?? 0) * k).toFixed(4)),
+            a: Number(((Number(prev.a) || 0) * (1 - k) + Number(r?.pad?.[1] ?? 0) * k).toFixed(4)),
+            samples: Math.min(30, (Number(prev.samples) || 0) + 1),
+          };
+        }
+      }
       const base = t.hits ? Number(t.p) * 0.55 + 0.45 * 0.5 : 0.5;
       t.p = Number(Math.max(0, Math.min(1, base + v * 0.45)).toFixed(3));
       t.hits += 1;
@@ -1241,6 +1328,8 @@ function feelInner(id = DEFAULT_ID, event = {}, { blend = 0.65 } = {}) {
   };
 
   brain.affect = {
+    // 长期情绪的滚动均值要带过去 —— 不然每次 feel 都从 0 开始，漂移永远看不到"长期"
+    ...(prevAffect.avg ? { avg: prevAffect.avg } : {}),
     p: mix(r.pad[0], prev.p),
     a: mix(r.pad[1], prev.a),
     d: mix(r.pad[2], prev.d),
@@ -3010,6 +3099,45 @@ export function actOnThought(id = DEFAULT_ID, { dim = '', maxSteps = 6, force = 
   const ties = scored.filter((x) => Math.abs(x.fit - topFit) < 1e-9);
   const pick = ties[Math.floor(Math.random() * ties.length)].c;
   return startPlan(id, { goal: '想' + (pick.label || pick.name), platform: pick.name, maxSteps });
+}
+
+
+/** 她记着谁的账（按当前衰减后） */
+export function grudges(id = DEFAULT_ID) {
+  const b = ensureBrain(id);
+  const list = grudgesOf(b);
+  return { ok: true, list, text: list.length
+    ? list.map((x) => `${x.who}：${x.level.toFixed(2)}${x.forgiven ? '（已和解，还在淡）' : ''}｜${x.what}`).join('\n')
+    : '没记谁的账。' };
+}
+
+/** 放下（她愿意重新深交时调） */
+export function forgivePersonById(id = DEFAULT_ID, who = '', { reason = '' } = {}) {
+  const b = ensureBrain(id);
+  const r = forgivePerson(b, who, { reason });
+  if (r.ok) saveBrain(b);
+  return { ...r, text: r.ok ? `放下了对${who}的账（还剩 ${r.left}）` : r.reason };
+}
+
+/** 她拿不准、想问你的事 */
+export function questions(id = DEFAULT_ID) {
+  const b = ensureBrain(id);
+  const list = questionsOf(b).map((q) => ({ id: q.id, who: q.who, text: q.text, asked: q.at }));
+  return {
+    ok: true,
+    list,
+    text: list.length
+      ? list.map((q) => `${q.who} 说「${q.text}」，她拿不准是不是真心的 —— 你觉得呢？（id: ${q.id}）`).join('\n')
+      : '这会儿没有拿不准的事。',
+  };
+}
+
+/** 主人回答她拿不准的事 */
+export function answer(id = DEFAULT_ID, qid = '', { accept = true } = {}) {
+  const b = ensureBrain(id);
+  const r = answerQuestion(b, qid, { accept });
+  if (r.ok) saveBrain(b);
+  return { ...r, text: r.ok ? `记下了：${r.who} 的道歉${accept ? '算真心' : '不算'}。` : r.reason };
 }
 
 export function snapshot(id = DEFAULT_ID) {
