@@ -16,7 +16,7 @@ import { settleJudgment } from './value.js';
 const DAY = 86400000;
 
 /** 侮辱/威胁类：把严重度往上抬 */
-const SEVERE_RE = /(废物|垃圾|去死|滚蛋|恶心|贱|傻逼|白痴|威胁|弄死|滚出去|不配)/;
+const SEVERE_RE = /(废物|垃圾|去死|滚蛋|恶心|贱|傻逼|白痴|威胁|弄死|滚出去|不配|算什么东西|算老几|什么玩意)/;
 /** 玩笑/调侃类：往下压 */
 const JOKE_RE = /(开玩笑|逗你|哈哈|随便说说|别当真|玩笑)/;
 /** 道歉类 */
@@ -42,7 +42,8 @@ function closenessFactor(brain, who = '') {
  */
 export function assessSeverity(brain, { who = '', text = '', valence = 0, intensity = 0.5 } = {}) {
   const t = String(text ?? '');
-  if (judgeApology(t).isApology) return { severity: 0, apology: true };
+  // 带脏字的"道歉"不算道歉：对不起 + 你算什么东西 是骂人
+  if (judgeApology(t).isApology && !SEVERE_RE.test(t)) return { severity: 0, apology: true };
 
   const v = Number(valence) || 0;
   let s = Math.abs(v) * 0.6 + Math.min(1, Number(intensity) || 0.5) * 0.4;

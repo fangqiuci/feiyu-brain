@@ -1,4 +1,6 @@
-// 人格漂移（四源）：长期情绪 / 重复经历 / 重要记忆 / 长期状态
+// 人格漂移（五源）：长期情绪 / 重复经历 / 重要记忆 / 长期状态 / 好感恶感
+//
+// 节奏：每 3 天结算一次，一次总和 ≤0.01，离出生值 ≤±0.30
 //
 // 三条原则：
 //   ① 单次不改人格 —— 被骂一次就变敏感，那不是性格，是没脾气
@@ -119,7 +121,7 @@ export function computeDrift(brain) {
     add('社交', -0.0015, '长期没人来往');
   }
 
-  /* ── 夹到上下限：一次总和 ±0.02，且离出厂值 ≤0.30 ── */
+  /* ── 夹到上下限：一次总和 ≤0.01，且离出厂值 ≤0.30 ── */
   const keys = Object.keys(delta);
   let total = keys.reduce((s, k) => s + Math.abs(delta[k]), 0);
   if (total > DRIFT_MAX_PER_RUN) {
@@ -143,6 +145,12 @@ export function applyDrift(brain, drift = {}) {
   const traits = brain?.persona?.traits;
   if (!traits) return {};
   const born = brain?.persona?.bornTraits ?? {};
+  // 漂移里长出来的维度（好动/懒/理性/好奇/安静）出厂值里本来没有：
+  // 第一次漂到它时，把"现在"记成出厂值 —— 否则橡皮筋把它钉死在现在，只会单向漂
+  brain.persona.bornTraits = born;
+  for (const k of Object.keys(drift)) {
+    if (born[k] === undefined && traits[k] !== undefined) born[k] = Number(traits[k]);
+  }
   const applied = {};
   for (const [k, d] of Object.entries(drift)) {
     const cur = Number(traits[k] ?? 0.5);

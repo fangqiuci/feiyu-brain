@@ -22,6 +22,17 @@ export function judgeValue(brain, { who = '', text = '', valence = 0 } = {}) {
   const v = Number(valence) || 0;
   const clues = [];
 
+  /* ⓪ 主人教过吗：同一句/相似句 → 直接沿用他的判断 */
+  try {
+    const lessons = brain?.meta?.valueLessons ?? [];
+    for (const L of lessons) {
+      const t0 = String(L?.text ?? '');
+      if (!t0) continue;
+      const same = t0 === t || (t0.length >= 4 && (t.includes(t0.slice(0, 4)) || t0.includes(t.slice(0, 4))));
+      if (same) return { good: Number(L.good) || 0, confidence: 0.9, basis: '主人教过', pending: false };
+    }
+  } catch { /* 忽略 */ }
+
   /* ① 经历过吗：检索相似记忆 */
   let exp = 0;
   let expCount = 0;

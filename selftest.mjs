@@ -1512,6 +1512,58 @@ t('带脏字的玩笑前两次不记账，第三次起按贬低记', () => {
   assert.ok(lv >= 0.4, '第三次才 ' + lv);
 });
 
+
+console.log('\n── 小云 2.9.3 报的那几条 ──');
+
+t('道歉里夹脏话，要按骂人算（不是零严重度）', () => {
+  const id = 'apx_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'apx-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  brain.observe(id, { who: '阿肥', text: '对不起，你算什么东西' });
+  const lv = brain.grudges(id).list[0]?.level ?? 0;
+  assert.ok(lv >= 0.4, '只记了 ' + lv);
+});
+
+t('主人教过的好坏，同类第二次不再挂起', () => {
+  const id = 'vl_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vl-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  brain.observe(id, { who: '某人', text: '你今天穿得挺奇怪' });
+  const q = brain.inbox(id).list.find((x) => x.kind === 'value');
+  brain.answerItem(id, q.id, { good: -1 });
+  brain.observe(id, { who: '另一个人', text: '你今天穿得挺奇怪' });
+  const again = brain.inbox(id).list.some((x) => x.kind === 'value' && x.text.includes('挺奇怪'));
+  assert.equal(again, false, '教过了还挂起');
+});
+
+t('漂移里新长出的维度会写出厂锚点（不然只能单向漂）', () => {
+  const id = 'drx_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'drx-'));
+  brain.configure({ dataDir: tmp, ttlPolicy: 'summarize' });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。\n- 我嘴硬', cardName: '鱼' });
+  let now = Date.now();
+  for (let i = 0; i < 10; i += 1) {
+    now += 4 * 86400000;
+    for (let k = 0; k < 5; k += 1) brain.observe(id, { who: 'x', text: '哈哈逗你玩的' + i + '_' + k });
+    brain.settleBrain(id, now);
+  }
+  const born = brain.exportBrain(id).persona.bornTraits ?? {};
+  assert.ok(Object.keys(born).length >= 1, 'born 是空的');
+});
+
+t('同一毫秒两个计划，id 不撞', () => {
+  const id = 'pid_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pid-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  caps.registerCapability({ name: 'douyin', actions: ['open', 'scroll'] });
+  const a = brain.startPlan(id, { goal: '刷', platform: 'douyin' });
+  const b2 = brain.startPlan(id, { goal: '刷', platform: 'douyin' });
+  assert.notEqual(a.planId, b2.planId, 'id 撞了');
+});
+
 console.log(`\n${'─'.repeat(40)}`);
 console.log(`通过 ${pass} 项，失败 ${fails.length} 项`);
 if (fails.length) {
