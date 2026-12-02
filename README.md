@@ -200,8 +200,10 @@ print(r['text'])
 
 | 方法 | 路径 |
 |---|---|
-| GET | `/health` `/status` `/version` `/identity` `/verify` |
-| POST | `/wake` `/observe` `/feel` `/diary` `/migrate` `/snapshot` |
+| GET | `/` `/health` `/status` `/version` `/identity` `/verify` `/stuck` |
+| POST | `/init` `/wake` `/observe` `/feel` `/say` `/diary` `/migrate` `/snapshot` |
+| POST | `/pulse` `/mind` `/capability` `/trial` `/intent` `/plan` |
+| POST | `/emotion`（why / toward / baseline / reappraise / comfort / grudge / forgive / inbox / answer / pending / settle / retort / outcome） |
 
 **默认只绑 `127.0.0.1`**；设了 `--token` 就必须带 `x-feiyu-token` 头。
 **只要心情不要人设**？请求里带 `sections: ['mood']`，22 字。

@@ -47,21 +47,25 @@ export function assessSeverity(brain, { who = '', text = '', valence = 0, intens
   const v = Number(valence) || 0;
   let s = Math.abs(v) * 0.6 + Math.min(1, Number(intensity) || 0.5) * 0.4;
   const severe = SEVERE_RE.test(t);
+  const isJoke = JOKE_RE.test(t);
+  const jokes = Number(brain?.meta?.jokeCounts?.[who] ?? 0);
   let jokePattern = false;
+
+  // 真玩笑阶段（前两次）：就算带脏字，也当玩笑 —— 朋友之间嘴上不干净很常见
+  if (isJoke && jokes < 3) {
+    return { severity: Math.min(0.2, s), apology: false, jokePattern: false };
+  }
+
   if (severe) s += 0.25;
-  if (JOKE_RE.test(t)) {
-    s -= 0.2;
-    // 同一个人的"玩笑"第 3 次起：以玩笑为名的贬低
-    const jokes = Number(brain?.meta?.jokeCounts?.[who] ?? 0);
-    if (jokes >= 3) {
-      s = Math.max(s, severe ? 0.45 : 0.3);
-      jokePattern = true;
-    }
+  if (isJoke) {
+    // 第 3 次起：以玩笑为名的贬低
+    s = Math.max(s, severe ? 0.45 : 0.3);
+    jokePattern = true;
   }
   // 只有"明确是好事"才打折；valence 没传（0）不等于好事
   if (v > 0.1) s *= 0.3;
-  // 骂人本身就是负向：光凭字面也得算一笔账
-  if (severe && v <= 0) s = Math.max(s, 0.45);
+  // 骂人本身就是负向：非玩笑场合，光凭字面也得算一笔账
+  if (severe && v <= 0 && !isJoke) s = Math.max(s, 0.45);
   s *= closenessFactor(brain, who);
   s = Math.max(0, Math.min(1, s));
   return { severity: Number(s.toFixed(3)), apology: false, jokePattern };

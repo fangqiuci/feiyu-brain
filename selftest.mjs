@@ -1495,6 +1495,23 @@ t('合并写不能丢：observe 后立刻 export 看得到', () => {
   assert.ok(n >= 5, '只看到 ' + n + ' 条');
 });
 
+
+console.log('\n── 玩笑与卡住（回归）──');
+
+t('带脏字的玩笑前两次不记账，第三次起按贬低记', () => {
+  const id = 'jv_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jv-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  brain.observe(id, { who: '阿肥', text: '你就是个废物，哈哈逗你玩的' });
+  assert.equal(brain.grudges(id).list.length, 0, '第一次就记账了');
+  brain.observe(id, { who: '阿肥', text: '你就是个废物，哈哈逗你玩的' });
+  assert.equal(brain.grudges(id).list.length, 0, '第二次就记账了');
+  brain.observe(id, { who: '阿肥', text: '你就是个废物，哈哈逗你玩的' });
+  const lv = brain.grudges(id).list[0]?.level ?? 0;
+  assert.ok(lv >= 0.4, '第三次才 ' + lv);
+});
+
 console.log(`\n${'─'.repeat(40)}`);
 console.log(`通过 ${pass} 项，失败 ${fails.length} 项`);
 if (fails.length) {

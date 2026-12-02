@@ -1036,8 +1036,8 @@ export function settleBrain(id = DEFAULT_ID, now = nowMs()) {
       }
     } catch { /* 拉不动就算了 */ }
 
-    // 人格漂移（四源：长期情绪 / 重复经历 / 重要记忆 / 长期状态）
-    // 单次不改，只在这里、每 7 天结算一次
+    // 人格漂移（五源：长期情绪 / 重复经历 / 重要记忆 / 长期状态 / 好感恶感）
+    // 单次不改，只在这里、每 3 天结算一次（每次 ≤0.01）
     try {
       const lastDrift = Number(brain.meta?.lastDriftAt ?? 0);
       if (now - lastDrift >= DRIFT_INTERVAL) {
@@ -3131,7 +3131,11 @@ export function actOnThought(id = DEFAULT_ID, { dim = '', maxSteps = 6, force = 
     if (!gate.ok) return { ok: false, code: 'E_THOUGHT_WEAK', text: gate.text, weight: gate.weight ?? 0 };
   }
   const caps = listCapabilities();
-  if (!caps.length) return { ok: false, code: 'E_NO_CAPABILITY', text: '宿主还没注册能力。' };
+  if (!caps.length) {
+    noteStuck(brain, { what: '动手', reason: 'E_NO_CAPABILITY' });
+    saveBrain(brain);
+    return { ok: false, code: 'E_NO_CAPABILITY', text: '宿主还没注册能力。' };
+  }
 
   const dims = brain.need?.dims ?? {};
   const hint = String(dim || '');

@@ -67,6 +67,19 @@ await t('POST /mind open/list', async () => {
   const l = await post('/mind', { id: 'default', action: 'list' });
   if (!(l.body.threads || []).length) throw new Error('list 空');
 });
+await t('POST /emotion（why / grudge / inbox）', async () => {
+  const why = await post('/emotion', { id: 'default', action: 'why' });
+  if (!why.body || typeof why.body.text !== 'string') throw new Error('why 空');
+  const g = await post('/emotion', { id: 'default', action: 'grudge' });
+  if (!Array.isArray(g.body.list)) throw new Error('grudge 没列表');
+  const ib = await post('/emotion', { id: 'default', action: 'inbox' });
+  if (!Array.isArray(ib.body.list)) throw new Error('inbox 没列表');
+});
+await t('GET /stuck', async () => {
+  const r = await get('/stuck?id=default');
+  if (r.status >= 500) throw new Error('5xx');
+  if (!('stuck' in (r.body || {}))) throw new Error('没有 stuck 字段');
+});
 await t('POST /trial', async () => { const r = await post('/trial', { id: 'default', kind: 'video', app: 'douyin', ok: true }); if (!r.body?.ok) throw new Error('失败'); });
 await t('POST /intent', async () => { const r = await post('/intent', { id: 'default', who: '阿肥', text: '在吗' }); if (!r.body || typeof r.body !== 'object') throw new Error('空'); });
 await t('POST /plan start（用宿主 steps）', async () => {
@@ -89,5 +102,5 @@ s.close?.();
 console.log(`\n${'─'.repeat(40)}`);
 console.log(`通过 ${pass} 项，失败 ${fails.length} 项`);
 if (fails.length) { fails.forEach((f) => console.log('  ✘ ' + f)); process.exit(1); }
-console.log('边车 21 条路由可用 ✔（20 协议 + 面板）');
+console.log('边车 23 条路由可用 ✔（22 协议 + 面板）');
 process.exit(0);

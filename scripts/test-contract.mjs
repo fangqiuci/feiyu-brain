@@ -1050,6 +1050,15 @@ t('卡住会说出来（唤醒里有【卡住的】）', () => {
   if (!line.includes('【卡住的】')) throw new Error('唤醒里没有：' + line.slice(0, 60));
 });
 
+t('status 里能看到卡住（不是只有 wake 会提）', () => {
+  mk('c9h');
+  for (const x of caps.listCapabilities()) caps.unregisterCapability(x.name);
+  B.actOnThought('c9h', { force: true });
+  const st = B.stuckOf('c9h');
+  if (!st.stuck) throw new Error('没记卡住');
+  if (!st.text.includes('卡着')) throw new Error('文本不对：' + st.text);
+});
+
 console.log('');
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
 if (fails.length) {
