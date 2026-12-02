@@ -30,7 +30,11 @@ export function judgeApology(text = '', { lessons = [], who = '' } = {}) {
     const sameWords = kws.length > 0 && kws.some((k) => k && t.includes(k));
     if (!sameWords && !samePerson) continue;
     // 同样的话术：重罚；只是同一个人上次被指正过：轻罚（不是一票否决）
-    const p = sameWords ? Number(L.penalty ?? 0.35) : 0.3;
+    // 教训会淡：超过半年的指正，罚减半；超过一年的，不再压人
+    const ageDays = Math.max(0, (Date.now() - Number(L.at ?? Date.now())) / 86400000);
+    if (ageDays > 365) continue;
+    const decay = ageDays > 180 ? 0.5 : 1;
+    const p = (sameWords ? Number(L.penalty ?? 0.35) : 0.3) * decay;
     lessonPenalty += p;
     lessonWhy.push(sameWords ? (samePerson ? '上次他对你就是这么说的' : '这种说法主人说过是假的') : '他上次的道歉被主人指正过');
   }

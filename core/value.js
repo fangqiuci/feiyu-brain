@@ -19,6 +19,11 @@ const BAD_WORDS = /(废物|垃圾|滚|傻|蠢|恶心|闭嘴|没用|去死|讨厌
  */
 export function judgeValue(brain, { who = '', text = '', valence = 0 } = {}) {
   const t = String(text ?? '');
+  // 骂人的"道歉"（对不起你算什么东西）：直接判恶意，不要再挂起问主人
+  const SEVERE = /(废物|垃圾|去死|滚蛋|恶心|贱|傻逼|白痴|威胁|弄死|滚出去|不配|算什么东西|算老几|什么玩意)/;
+  if (SEVERE.test(t) && /(对不起|抱歉)/.test(t)) {
+    return { good: -0.8, confidence: 0.8, basis: '嘴上道歉，话里带刺', pending: false };
+  }
   const v = Number(valence) || 0;
   const clues = [];
 
@@ -28,7 +33,7 @@ export function judgeValue(brain, { who = '', text = '', valence = 0 } = {}) {
     for (const L of lessons) {
       const t0 = String(L?.text ?? '');
       if (!t0) continue;
-      const same = t0 === t || (t0.length >= 4 && (t.includes(t0.slice(0, 4)) || t0.includes(t.slice(0, 4))));
+      const same = t0 === t || (t0.length >= 6 && t.length >= 6 && bigramSim(t0, t) >= 0.6);
       if (same) return { good: Number(L.good) || 0, confidence: 0.9, basis: '主人教过', pending: false };
     }
   } catch { /* 忽略 */ }

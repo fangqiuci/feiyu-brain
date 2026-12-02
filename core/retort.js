@@ -40,15 +40,16 @@ export function chooseRetort(brain, { who = '', text = '', severity = 0.3, isOwn
   // 学到的经验：同类情形下哪种有效
   const stats = brain?.meta?.retortStats ?? {};
   let learned = false;
+  // 只用"这一种回法"自己的战绩，不能拿别的策略的战绩给所有策略加权重
   for (const [k, v] of Object.entries(stats)) {
     const win = Number(v?.win ?? 0);
     const lose = Number(v?.lose ?? 0);
     if (!win && !lose) continue;
-    const rate = win / (win + lose);
-    if (w[k] !== undefined) {
-      w[k] += (rate - 0.5) * 0.8 + (win + lose >= 2 ? 0.05 : 0);
-      if (win + lose >= 2) learned = true;
-    }
+    if (w[k] === undefined) continue;
+    const n = win + lose;
+    const rate = win / n;
+    const confidence = Math.min(1, n / 4); // 样本少就少信一点
+    w[k] += (rate - 0.5) * 0.8 * confidence;
   }
 
   // 账越重，越不装傻；主人面前少顶嘴
@@ -66,7 +67,15 @@ export function chooseRetort(brain, { who = '', text = '', severity = 0.3, isOwn
   if (hard > 0.6) reasons.push('她本来就嘴硬');
   if (grudge > 0.3) reasons.push(`对${who}还记着账`);
   if (isOwner) reasons.push('这是主人，不会太冲');
-  if (learned) reasons.push('上次这样回有效过');
+  const chosen = stats[best];
+  const chosenWin = Number(chosen?.win ?? 0);
+  const chosenLose = Number(chosen?.lose ?? 0);
+  if (chosenWin >= 2 && chosenWin > chosenLose) {
+    reasons.push('上次这样回有效过');
+    learned = true;
+  } else {
+    learned = false;
+  }
 
   return { strategy: best, tone, length, why: reasons.join('、') || '凭此刻的心情', learned };
 }

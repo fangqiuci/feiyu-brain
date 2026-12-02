@@ -141,7 +141,7 @@ dsh.plugin('feiyu-brain', { mode: 'full' })   // 想要那只手才开
 | `feiyu_intent` | **她想做什么**：出一份意图（调哪个工具、为什么），不自己执行 | both |
 | `feiyu_plan` | **多步计划**：拆成几步，每步回喂结果再决定下一步 | both |
 | `feiyu_act` | **想不想动手 / 决定完就干**：念头直接开计划 | both |
-| `feiyu_emotion` | **她的情绪细节**：为什么烦 / 对谁什么感觉 / 重评 / 哄 / 性情基线 | both |
+| `feiyu_emotion` | **情绪与人格的细节**：why 为什么烦 / toward 对谁什么感觉 / baseline 底色 / reappraise 重评 / comfort 哄 / grudge 记着谁的账 / forgive 放下 / inbox 要问你的 / ask / answer / pending / settle / retort 怎么回 / outcome 记结果 | both |
 | `feiyu_pulse` | **心跳**：让她自己冒出念头（每 10 分钟调一次即可） | both |
 | `feiyu_mind` | **她心里挂着的事**：期待（到期没兑现＝落空）、惦记（主动开口的理由） | both |
 | `feiyu_lint` | 卡体检：哪几行会变成"她是谁"，哪几行像操作手册该拆出去 | both |

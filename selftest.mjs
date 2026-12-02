@@ -23,6 +23,7 @@ import * as storeMod from './store.js';
 import * as extract from './core/extract.js';
 import * as apps from './core/apps.js';
 import * as apol from './core/apology.js';
+import * as retortMod from './core/retort.js';
 import { brief, evolve, decay, shed, SHED_THRESHOLD } from './core/persona.js';
 import { styleVector, wakeReply, flowLevel, whimProbability, applyPatience, isOutburst } from './core/derive.js';
 import { attribute, LABELS, intercept } from './core/attribution.js';
@@ -1562,6 +1563,40 @@ t('同一毫秒两个计划，id 不撞', () => {
   const a = brain.startPlan(id, { goal: '刷', platform: 'douyin' });
   const b2 = brain.startPlan(id, { goal: '刷', platform: 'douyin' });
   assert.notEqual(a.planId, b2.planId, 'id 撞了');
+});
+
+
+console.log('\n── 2.9.3 补丁回归 ──');
+
+t('教过"穿得挺奇怪"，不能把"穿得挺好看"也判恶意', () => {
+  const id = 'vl2_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vl2-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  brain.observe(id, { who: '某人', text: '你今天穿得挺奇怪' });
+  const q = brain.inbox(id).list.find((x) => x.kind === 'value');
+  brain.answerItem(id, q.id, { good: -1 });
+  brain.observe(id, { who: '另一人', text: '你今天穿得挺好看啊' });
+  const vals = brain.inbox(id).list.filter((x) => x.kind === 'value');
+  const wrongly = vals.some((x) => x.text.includes('好看'));
+  assert.equal(wrongly, false, '把夸奖也当成教过的那件坏事了');
+});
+
+t('脏话道歉不再挂起问"善意还是恶意"', () => {
+  const id = 'va2_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'va2-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  brain.observe(id, { who: '阿肥', text: '对不起，你算什么东西' });
+  const pendingVal = brain.inbox(id).list.some((x) => x.kind === 'value');
+  assert.equal(pendingVal, false, '还是一边记账一边问主人');
+  assert.ok((brain.grudges(id).list[0]?.level ?? 0) >= 0.4, '账没记上');
+});
+
+t('还嘴只认自己那种回法的战绩', () => {
+  const b = { persona: { traits: { 嘴硬: 0.9 } }, meta: { retortStats: { 冷回: { win: 3, lose: 0 } } } };
+  const r = retortMod.chooseRetort(b, { who: '阿肥', text: '你真笨', severity: 0.5 });
+  assert.ok(!r.learned || r.why.includes('上次这样回有效过') === (r.strategy === '冷回'), '学习张冠李戴：' + JSON.stringify(r));
 });
 
 console.log(`\n${'─'.repeat(40)}`);

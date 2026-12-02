@@ -44,7 +44,11 @@ export function computeDrift(brain) {
   };
 
   const traits = brain?.persona?.traits ?? {};
-  const born = brain?.persona?.bornTraits ?? {};
+  const born = brain?.persona?.bornTraits ?? (brain.persona.bornTraits = {});
+  // 锚点必须是"漂之前的值"：先把所有现有维度补进 born，再算 delta
+  for (const k of Object.keys(traits)) {
+    if (born[k] === undefined) born[k] = Number(traits[k]);
+  }
   const base = (k) => Number(born[k] ?? traits[k] ?? 0.5);
 
   /* ── ① 长期情绪：30 天均值 ── */
@@ -81,6 +85,12 @@ export function computeDrift(brain) {
     add('心软', Math.min(0.006, 0.0012 * Math.min(5, care / 3)), `被照顾过 ${care} 次`);
     add('社交', Math.min(0.003, 0.0008 * Math.min(4, care / 3)), '被人惦记过');
   }
+  // 出去玩的经历：让人更好动；长期宅着：更安静
+  const out = countBy(all, /(出去玩|出去|聚会|逛街|旅游|见面|爬山|跑步|打球|露营)/);
+  const stay = countBy(all, /(宅|不出门|在家躺着|刷了一天|没出门)/);
+  if (out >= 3) add('好动', Math.min(0.004, 0.001 * Math.min(4, out / 3)), `出去玩过 ${out} 次`);
+  if (stay >= 3) add('安静', Math.min(0.004, 0.001 * Math.min(4, stay / 3)), `宅了 ${stay} 次`);
+
   if (learn >= 3) {
     add('理性', Math.min(0.005, 0.001 * Math.min(5, learn / 3)), `问过 ${learn} 次为什么`);
     add('好奇', Math.min(0.005, 0.001 * Math.min(5, learn / 3)), '一直在问为什么');
