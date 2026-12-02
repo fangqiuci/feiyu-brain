@@ -36,15 +36,45 @@ function sha256(file) {
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
+// 打包前先把 OVERVIEW 的版本/测试数跟实际对齐
+try {
+  execFileSync(process.execPath, [path.join(HERE, 'scripts', 'sync-docs.mjs')], { stdio: 'inherit' });
+} catch { /* 同步失败不挡打包 */ }
+
 const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'feiyu-pack-'));
 const target = path.join(staging, 'package');
 fs.mkdirSync(target, { recursive: true });
 
+// files 里的 "!path" 表示排除（npm 支持这个写法；这里也要认）
+const excludes = new Set(
+  (pkg.files ?? []).filter((f) => String(f).startsWith('!')).map((f) => String(f).slice(1).replace(/\\/g, '/')),
+);
+const isExcluded = (rel) => {
+  const p = rel.replace(/\\/g, '/');
+  for (const e of excludes) if (p === e || p.startsWith(e + '/')) return true;
+  return false;
+};
+
+const copyFiltered = (src, dstRoot) => {
+  const rel = path.relative(HERE, src);
+  if (isExcluded(rel)) return;
+  const st = fs.statSync(src);
+  const dst = path.join(dstRoot, rel);
+  if (st.isDirectory()) {
+    fs.mkdirSync(dst, { recursive: true });
+    for (const entry of fs.readdirSync(src)) copyFiltered(path.join(src, entry), dstRoot);
+  } else {
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.copyFileSync(src, dst);
+  }
+};
+
 const included = [];
 for (const entry of pkg.files ?? []) {
+  if (String(entry).startsWith('!')) continue;
   const src = path.join(HERE, entry);
   if (!fs.existsSync(src)) continue;
-  copyInto(src, target);
+  copyFiltered(src, target);
 }
 for (const must of ['package.json', 'README.md', 'LICENSE']) {
   const src = path.join(HERE, must);

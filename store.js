@@ -419,6 +419,10 @@ function loadBrainInner(id) {
   if (Array.isArray(main.memory.episodes) && main.memory.episodes.length) {
     eps.push(...main.memory.episodes);
   }
+  // 年档读不到东西（丢了/坏了）但有兜底：用最近 30 条先顶着，别让她瞬间失忆
+  if (!eps.length && Array.isArray(main.memory.recent) && main.memory.recent.length) {
+    eps.push(...main.memory.recent);
+  }
   main.memory.episodes = eps.sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
   return main;
 }
@@ -583,6 +587,12 @@ function saveBrainUnlocked(brain) {
     ...brain,
     memory: { ...(brain.memory ?? {}), shards },
   };
+  // 年档是唯一副本，丢了就真没了；留最近 30 条在 brain.json 当保险
+  out.memory.recent = eps.slice(-30).map((e) => ({
+    id: e.id, at: e.at, who: e.who, what: e.what,
+    ...(e.important ? { important: true } : {}),
+    ...(e.repeat ? { repeat: e.repeat } : {}),
+  }));
   delete out.memory.episodes;         // 经历在 years/*.jsonl
   delete out.memory.shards?.episodes; // 防御
 

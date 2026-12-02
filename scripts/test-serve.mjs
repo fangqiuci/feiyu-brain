@@ -54,7 +54,7 @@ await t('POST /diary list', async () => { const r = await post('/diary', { id: '
 await t('POST /snapshot list', async () => { const r = await post('/snapshot', { id: 'default', action: 'list' }); if (r.status >= 500) throw new Error('5xx'); });
 await t('POST /migrate dryRun', async () => { const r = await post('/migrate', { id: 'default', text: '{}', dryRun: true }); if (r.status >= 500) throw new Error('5xx'); });
 await t('POST /capability add（带 steps）', async () => {
-  const r = await post('/capability', { action: 'add', name: 'douyin', label: '刷短视频', offers: { stimulation: 0.9 }, tags: ['猫'], steps: [{ tool: 'douyin_open', label: '打开抖音' }, { tool: 'douyin_scroll', label: '划一条' }, { tool: 'douyin_like', label: '点个赞' }] });
+  const r = await post('/capability', { action: 'add', name: 'douyin', label: '刷短视频', offers: { stimulation: 0.9 }, tags: ['猫', '抖音'], steps: [{ tool: 'douyin_open', label: '打开抖音' }, { tool: 'douyin_scroll', label: '划一条' }, { tool: 'douyin_like', label: '点个赞' }] });
   if (!r.body?.ok) throw new Error('注册失败');
   const l = await post('/capability', { action: 'list' });
   const cap = (l.body.capabilities || []).find((c) => c.name === 'douyin');

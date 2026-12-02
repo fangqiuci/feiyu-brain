@@ -318,7 +318,9 @@ export function detectRepeat(memory, { who = '', what = '' } = {}, now = Date.no
 
   const since = now - windowDays * DAY_MS;
   const hits = [];
-  for (const e of memory.episodes ?? []) {
+  // 只看最近 60 条：重复是"最近发生的事"，不是全历史比对（否则每条都 O(n)）
+  const recent = (memory.episodes ?? []).slice(-60);
+  for (const e of recent) {
     if ((e.at ?? 0) < since) continue;
     if (who && e.who && e.who !== who) continue;      // 不同人说的同一句话，不算同一件事
     if (isRepeatNoise(e.what)) continue;

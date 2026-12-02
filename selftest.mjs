@@ -1599,6 +1599,28 @@ t('还嘴只认自己那种回法的战绩', () => {
   assert.ok(!r.learned || r.why.includes('上次这样回有效过') === (r.strategy === '冷回'), '学习张冠李戴：' + JSON.stringify(r));
 });
 
+
+console.log('\n── 计划：点名才用，不点名不硬塞 ──');
+
+t('goal 点名了能力才用它；没点名且说得很具体就明说不知道', () => {
+  const id = 'pl_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pl-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  for (const c of caps.listCapabilities()) caps.unregisterCapability(c.name);
+  caps.registerCapability({ name: 'douyin', label: '刷短视频', tags: ['抖音', '短视频'], actions: ['open', 'scroll'] });
+
+  const named = brain.startPlan(id, { goal: '刷会儿抖音' });
+  assert.equal(named.ok, true, '点名了却没拆出来');
+
+  const unrelated = brain.startPlan(id, { goal: '听会儿歌' });
+  assert.equal(unrelated.ok, false, '听歌却硬塞了刷视频');
+  assert.equal(unrelated.code, 'E_NO_STEPS');
+
+  const vague = brain.startPlan(id, { goal: '随便看看' });
+  assert.equal(vague.ok, true, '泛泛的说法应该能用唯一能力');
+});
+
 console.log(`\n${'─'.repeat(40)}`);
 console.log(`通过 ${pass} 项，失败 ${fails.length} 项`);
 if (fails.length) {
