@@ -1374,6 +1374,127 @@ t('拿不准时会问她该问的人，回答后账会降', () => {
   assert.ok(after < before, before + ' → ' + after);
 });
 
+
+console.log('\n── 卡住要说出来 / 玩笑不是免死金牌 ──');
+
+t('卡住会说：没能力时唤醒里有【卡住的】', () => {
+  const id = 'stuck_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'stuck-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  for (const c of caps.listCapabilities()) caps.unregisterCapability(c.name);
+  brain.startPlan(id, { goal: '想刷会儿' });
+  assert.ok(brain.stuckOf(id).stuck, '没记卡住');
+  const line = brain.wakeLine(id, { who: '老爹', text: '在吗' });
+  assert.ok(line.includes('【卡住的】'), '唤醒里没有卡住段：' + line.slice(0, 60));
+  caps.registerCapability({ name: 'douyin', actions: ['open', 'scroll'] });
+  brain.startPlan(id, { goal: '刷', platform: 'douyin' });
+  assert.equal(brain.stuckOf(id).stuck, null, '办完了还卡着');
+});
+
+t('同一个人的"开玩笑"第 3 次起会记账', () => {
+  const id = 'joke_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'joke-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  brain.observe(id, { who: '阿肥', text: '哈哈逗你玩的，你真笨' });
+  assert.equal(brain.grudges(id).list.length, 0, '第一次就记账了？');
+  brain.observe(id, { who: '阿肥', text: '哈哈逗你玩的，你真笨' });
+  brain.observe(id, { who: '阿肥', text: '哈哈逗你玩的，你真笨' });
+  const lv = brain.grudges(id).list[0]?.level ?? 0;
+  assert.ok(lv >= 0.25, '第三次还不到 0.25：' + lv);
+});
+
+
+console.log('\n── 道歉教训库 ──');
+
+t('主人指正过一次 → 下次同人再说"对不起"，判敷衍且账不降', () => {
+  const id = 'ls_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ls-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  brain.observe(id, { who: '阿肥', text: '你就是个废物' });
+  brain.observe(id, { who: '阿肥', text: '对不起' });
+  const q = brain.questions(id).list[0];
+  brain.answer(id, q.id, { accept: false });
+  const lessons = brain.exportBrain(id).meta.apologyLessons;
+  assert.ok(Array.isArray(lessons) && lessons.length === 1, '没记教训：' + JSON.stringify(lessons));
+  const j = apol.judgeApology('对不起', { lessons, who: '阿肥' });
+  assert.equal(j.perceived, '敷衍', '实际 ' + j.perceived);
+  assert.equal(j.lesson, true);
+});
+
+t('教训不跨人：别人说"对不起"仍按原样判', () => {
+  const lessons = [{ kw: [], who: '阿肥', penalty: 0.3 }];
+  const other = apol.judgeApology('对不起', { lessons, who: '小云' });
+  assert.equal(other.perceived, '说不准', '被牵连了：' + other.perceived);
+  const sincere = apol.judgeApology('真的对不起，我不该那样说你，以后不会了', { lessons, who: '小云' });
+  assert.equal(sincere.perceived, '真诚', '真诚还被误伤：' + sincere.perceived);
+});
+
+
+console.log('\n── 好坏判断（待定） / 还嘴策略 ──');
+
+t('拿不准的事会挂起，等主人定性', () => {
+  const id = 'val_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'val-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是阿鱼。\n- 我嘴硬', cardName: '阿鱼' });
+  brain.observe(id, { who: '陌生人', text: '你今天穿得挺奇怪' });
+  const p = brain.pendingOf(id).list[0];
+  assert.ok(p, '没挂起：' + JSON.stringify(brain.pendingOf(id)));
+  const r = brain.settlePending(id, p.id, { good: -1 });
+  assert.equal(r.ok, true);
+  assert.equal(brain.pendingOf(id).list.length, 0, '定性后还挂着');
+});
+
+t('有经历的事不当"待定"（敢自己判）', () => {
+  const id = 'val2_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'val2-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是阿鱼。', cardName: '阿鱼' });
+  brain.observe(id, { who: '阿肥', text: '你就是个废物' });
+  const before = brain.pendingOf(id).list.length;
+  brain.observe(id, { who: '阿肥', text: '你就是个废物啊' });
+  const after = brain.pendingOf(id).list.length;
+  assert.ok(after <= before + 1, '同一类事又挂起了一堆');
+});
+
+t('还嘴策略会记账：嘴硬的人选顶回去，对主人不会太冲', () => {
+  const id = 'ret_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ret-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是阿鱼。\n- 我嘴硬', cardName: '阿鱼', relation: 'parent', address: '老爹' });
+  brain.observe(id, { who: '阿肥', text: '你就是个废物' });
+  const toFriend = brain.retortFor(id, { who: '阿肥', text: '你就是个废物', severity: 0.6 });
+  assert.ok(typeof toFriend.strategy === 'string' && toFriend.strategy.length > 0);
+  const toOwner = brain.retortFor(id, { who: '老爹', text: '你怎么这么笨', severity: 0.6 });
+  assert.notEqual(toOwner.strategy, '不理', '对主人不该直接不理');
+});
+
+t('回法有效会改变下次选择', () => {
+  const id = 'ret2_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ret2-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是阿鱼。', cardName: '阿鱼' });
+  for (let i = 0; i < 3; i += 1) brain.retortOutcome(id, '冷回', 'worked');
+  const r = brain.retortFor(id, { who: '阿肥', text: '你真笨', severity: 0.5 });
+  assert.ok(r.learned, '没把经验用上：' + JSON.stringify(r));
+});
+
+
+console.log('\n── 写盘合并 ──');
+
+t('合并写不能丢：observe 后立刻 export 看得到', () => {
+  const id = 'soft_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'soft-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  for (let i = 0; i < 5; i += 1) brain.observe(id, { who: '老爹', text: '第 ' + i + ' 条' });
+  const n = brain.exportBrain(id).memory.episodes.length;
+  assert.ok(n >= 5, '只看到 ' + n + ' 条');
+});
+
 console.log(`\n${'─'.repeat(40)}`);
 console.log(`通过 ${pass} 项，失败 ${fails.length} 项`);
 if (fails.length) {

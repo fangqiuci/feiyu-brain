@@ -8,6 +8,8 @@ import path from 'node:path';
 
 import * as B from '../index.js';
 import { createBridgeAdapter, dedupeKey } from '../adapters/qq-bridge.js';
+import { judgeApology as apolJudge } from '../core/apology.js';
+import * as caps from '../lib/capabilities.mjs';
 
 let pass = 0;
 const fails = [];
@@ -989,6 +991,63 @@ t('白名单缺失也能自动补 9 个', async () => {
   } finally {
     if (old === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = old;
   }
+});
+
+console.log('\n── 验收 9：记仇 / 道歉 / 好坏 / 还嘴（人格级）──');
+
+t('严重冒犯会记账，玩笑第一次不记', () => {
+  const a = mk('c9a');
+  B.observe('c9a', { who: '阿肥', text: '你就是个废物' });
+  const lv = B.grudges('c9a').list[0]?.level ?? 0;
+  if (lv < 0.4) throw new Error('严重冒犯只记了 ' + lv);
+  const b = mk('c9b');
+  B.observe('c9b', { who: '小云', text: '哈哈逗你玩的' });
+  if (B.grudges('c9b').list.length) throw new Error('第一次玩笑就记账了');
+});
+
+t('同一个人的"开玩笑"第三次起会记账', () => {
+  mk('c9c');
+  for (let i = 0; i < 3; i += 1) B.observe('c9c', { who: '阿肥', text: '哈哈逗你玩的，你真笨' });
+  const lv = B.grudges('c9c').list[0]?.level ?? 0;
+  if (lv < 0.25) throw new Error('第三次还不到 0.25：' + lv);
+});
+
+t('模糊道歉会进收件箱；主人判假后同人再说判敷衍', () => {
+  mk('c9d');
+  B.observe('c9d', { who: '阿肥', text: '你就是个废物' });
+  B.observe('c9d', { who: '阿肥', text: '对不起' });
+  const q = B.inbox('c9d').list.find((x) => x.kind === 'apology');
+  if (!q) throw new Error('没进收件箱：' + JSON.stringify(B.inbox('c9d')));
+  B.answerItem('c9d', q.id, { accept: false });
+  const lessons = B.exportBrain('c9d').meta.apologyLessons;
+  if (!Array.isArray(lessons) || !lessons.length) throw new Error('没记教训');
+  const j = apolJudge('对不起', { lessons, who: '阿肥' });
+  if (j.perceived !== '敷衍') throw new Error('判成了 ' + j.perceived);
+});
+
+t('拿不准好坏的会进收件箱，主人定性后消失', () => {
+  mk('c9e');
+  B.observe('c9e', { who: '陌生人', text: '你今天穿得挺奇怪' });
+  const p = B.inbox('c9e').list.find((x) => x.kind === 'value');
+  if (!p) throw new Error('没进收件箱：' + JSON.stringify(B.inbox('c9e')));
+  B.answerItem('c9e', p.id, { good: -1 });
+  if (B.inbox('c9e').list.some((x) => x.id === p.id)) throw new Error('答完了还挂着');
+});
+
+t('还嘴：对主人不会直接"不理"', () => {
+  mk('c9f');
+  B.observe('c9f', { who: '阿肥', text: '你就是个废物' });
+  const r = B.retortFor('c9f', { who: '老爹', text: '你怎么这么笨', severity: 0.6 });
+  if (r.strategy === '不理') throw new Error('对主人选了不理');
+  if (!r.strategy) throw new Error('没给策略');
+});
+
+t('卡住会说出来（唤醒里有【卡住的】）', () => {
+  mk('c9g');
+  for (const c of caps.listCapabilities()) caps.unregisterCapability(c.name);
+  B.startPlan('c9g', { goal: '想刷会儿' });
+  const line = B.wakeLine('c9g', { who: '老爹', text: '在吗' });
+  if (!line.includes('【卡住的】')) throw new Error('唤醒里没有：' + line.slice(0, 60));
 });
 
 console.log('');

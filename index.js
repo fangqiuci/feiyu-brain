@@ -35,7 +35,26 @@ import { composeNarrative, narrativeChanged, NARRATIVE_MAX } from './core/self.j
 import { createContract, markAbsent as markAbsentContract, clearAbsent as clearAbsentRelation, relationLine, isAbsent } from './core/relation.js';
 import { attribute, LABELS } from './core/attribution.js';
 import { check } from './core/invariants.js';
-import { assessSeverity, fileGrievance, noteApology, forgive as forgivePerson, grudgeLevel, grudgeMoodOffset, grudgesOf, questionsOf, answerQuestion } from './core/grievance.js';
+
+/** 卡住了：记一条，别装作没事 */
+function noteStuck(brain, { what = '', reason = '' } = {}, now = Date.now()) {
+  try {
+    brain.meta = brain.meta ?? {};
+    brain.meta.stuck = {
+      what: String(what || brain.meta.stuck?.what || '有件事').slice(0, 50),
+      reason: String(reason || '').slice(0, 40),
+      at: now,
+    };
+  } catch { /* 记不下不影响主流程 */ }
+}
+
+/** 事情办了：清掉"卡住" */
+function clearStuck(brain) {
+  try { if (brain.meta?.stuck) delete brain.meta.stuck; } catch { /* 忽略 */ }
+}
+import { judgeValue, pendJudgment, settleJudgment, pendingJudgments } from './core/value.js';
+import { chooseRetort, recordRetortOutcome } from './core/retort.js';
+import { assessSeverity, fileGrievance, noteApology, forgive as forgivePerson, grudgeLevel, grudgeMoodOffset, grudgesOf, questionsOf, answerQuestion, inboxOf, answerInbox } from './core/grievance.js';
 import { computeDrift, applyDrift, biasOf, DRIFT_INTERVAL } from './core/drift.js';
 import { toCue, toObservation, shouldObserve, normalizeEvent } from './core/event.js';
 import * as emotion from './core/emotion.js';
@@ -48,7 +67,7 @@ import {
   priorTaste, effectiveTaste, nudgeTraits, chooseApp, chooseContent, AFFINITY, APP_AFFINITY,
 } from './core/apps.js';
 import {
-  ROOT, loadBrain, saveBrain, appendAudit, readAudit, listBrains,
+  ROOT, loadBrain, saveBrain, scheduleSave, flushPending, appendAudit, readAudit, listBrains,
   setDataDir, setRoleDir, dataDir, roleDir, brainDir, dataDirSource, isDataDirInsidePackage,
   setEpisodeWindow, episodeWindow, readYear, listYears, rotateArchive,
 } from './store.js';
@@ -383,9 +402,9 @@ export function getBrief(id = DEFAULT_ID) {
  * sections 可选：persona / flow / body / mood / memory / search
  * budget 是**总字数上限**，超了就从低优先级的段开始砍（persona 保底不砍）。
  */
-export const WAKE_SECTIONS = ['persona', 'self', 'desire', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'bond', 'concept', 'flow', 'body', 'mood', 'recent', 'memory', 'search'];
+export const WAKE_SECTIONS = ['persona', 'self', 'desire', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'bond', 'concept', 'flow', 'body', 'mood', 'recent', 'memory', 'search', 'stuck'];
 /** 预算不够时的砍法：越靠后越先砍 */
-const WAKE_PRIORITY = ['persona', 'self', 'desire', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'concept', 'bond', 'mood', 'recent', 'flow', 'memory', 'body', 'search'];
+const WAKE_PRIORITY = ['persona', 'self', 'desire', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'concept', 'bond', 'mood', 'recent', 'flow', 'memory', 'body', 'search', 'stuck'];
 
 export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   const brain = ensureBrain(id);
@@ -486,6 +505,14 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
     }
   } catch (e) { logOnce('[brain] 动机算失败（已忽略）：' + (e?.message ?? e)); }
 
+  // 卡住的事：不装作没事，也不一直挂着——三天内会提
+  try {
+    const st = brain.meta?.stuck;
+    if (st && nowMs() - Number(st.at ?? 0) < 3 * 86400000) {
+      seg.stuck = '【卡住的】' + (st.what || '有件事') + '我弄不了' + (st.reason === 'E_NO_CAPABILITY' ? '（手里没这本事）' : st.reason === 'E_NO_STEPS' ? '（不知道怎么拆）' : '') + '，你能帮我吗';
+    }
+  } catch (e) { logOnce('[brain] 卡住拼装失败（已忽略）：' + (e?.message ?? e)); }
+
   // 她自己冒出来的念头（比【想做】更具体：是她真的想了一会儿的）
   try {
     const tLine = thoughtLine(brain.mind, nowMs());
@@ -564,7 +591,7 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
     const text = seg[key];
     if (!text) continue;
     // persona 是根，再穷也得给；其余按预算砍
-    if (key !== 'persona' && used + text.length > budget) continue;
+    if (key !== 'persona' && key !== 'stuck' && used + text.length > budget) continue;
     out.push(text);
     used += text.length;
   }
@@ -687,6 +714,24 @@ export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
     ? ev
     : (ev.text ? { who: ev.who ?? ev.sender ?? '', what: String(ev.text).slice(0, 80), feel: ev.feel ?? '', via: ev.via ?? 'api' } : null);
   if (doRemember && obs?.what) {
+    // 好坏判断：有经历/有账才敢下结论，否则挂起待定
+    try {
+      const vj = judgeValue(brain, { who: obs.who ?? '', text: obs.what, valence: ev.valence ?? 0 });
+      if (vj.pending && obs.who) {
+        pendJudgment(brain, { who: obs.who, text: obs.what, good: vj.good, now: at });
+        appendAudit(id, { kind: 'value-pending', who: obs.who, confidence: vj.confidence, basis: vj.basis });
+      }
+    } catch (e) { logOnce('[brain] 好坏判断失败（已忽略）：' + (e?.message ?? e)); }
+
+    // 记一下"开玩笑"的次数：同一个人的玩笑多了，就不算玩笑了
+    try {
+      if (obs.who && /(开玩笑|逗你|哈哈|随便说说|别当真|玩笑)/.test(String(obs.what ?? ''))) {
+        brain.meta = brain.meta ?? {};
+        brain.meta.jokeCounts = brain.meta.jokeCounts ?? {};
+        brain.meta.jokeCounts[obs.who] = Number(brain.meta.jokeCounts[obs.who] ?? 0) + 1;
+      }
+    } catch { /* 忽略 */ }
+
     // 反复出现的事 → 重要记忆，永不压扁
     const rep = detectRepeat(brain.memory, { who: obs.who ?? '', what: obs.what }, at);
 
@@ -699,30 +744,10 @@ export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
       && String(lastEp.what ?? '') === String(obs.what ?? '')
       && at - lastAt < 5 * 60 * 1000;
 
-    if (sameTalk) {
-      lastEp.repeat = Number(lastEp.repeat ?? 1) + 1;
-      lastEp.recallCount = Number(lastEp.recallCount ?? 0) + 1;
-      lastEp.at = at;
-      appendAudit(id, { kind: 'repeat-talk', what: String(obs.what).slice(0, 30), repeat: lastEp.repeat });
-    } else {
+    // 先判严重度、先记账 —— 哪怕这句话被合并成一条，账也要记
     // 情绪权重：越严重的事记得越牢（这是"记仇"的记忆侧）
     const sev = assessSeverity(brain, { who: obs.who ?? '', text: obs.what, valence: ev.valence ?? 0, intensity: ev.intensity ?? 0.5 });
 
-    const ep = addEpisode(brain.memory, {
-      who: obs.who ?? '',
-      what: obs.what,
-      emotionalWeight: sev.severity,
-      ...(sev.severity >= 0.25 ? { expiresAt: at + Math.round((21 + sev.severity * 180) * 86400000) } : {}),
-      feel: ev.feel ?? '',
-      mood: ev.mood ?? brain.affect.mood,
-      emotion: ev.emotion ?? brain.affect.a,
-      outcome: ev.outcome ?? null,
-      context: ev.context ?? null,
-      strategy: ev.action?.strategy ?? null,
-      evidence: obs.via ?? 'chat',
-      source: 'live',
-      ...(rep.important ? { important: true, longTerm: true, importantCount: rep.count, importantSample: rep.sample } : {}),
-    }, at);
     // 记仇 / 道歉
     try {
       if (sev.apology && obs.who) {
@@ -742,6 +767,28 @@ export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
       }
     } catch { /* 账记不下不影响主流程 */ }
 
+
+    if (sameTalk) {
+      lastEp.repeat = Number(lastEp.repeat ?? 1) + 1;
+      lastEp.recallCount = Number(lastEp.recallCount ?? 0) + 1;
+      lastEp.at = at;
+      appendAudit(id, { kind: 'repeat-talk', what: String(obs.what).slice(0, 30), repeat: lastEp.repeat });
+    } else {
+    const ep = addEpisode(brain.memory, {
+      who: obs.who ?? '',
+      what: obs.what,
+      emotionalWeight: sev.severity,
+      ...(sev.severity >= 0.25 ? { expiresAt: at + Math.round((21 + sev.severity * 180) * 86400000) } : {}),
+      feel: ev.feel ?? '',
+      mood: ev.mood ?? brain.affect.mood,
+      emotion: ev.emotion ?? brain.affect.a,
+      outcome: ev.outcome ?? null,
+      context: ev.context ?? null,
+      strategy: ev.action?.strategy ?? null,
+      evidence: obs.via ?? 'chat',
+      source: 'live',
+      ...(rep.important ? { important: true, longTerm: true, importantCount: rep.count, importantSample: rep.sample } : {}),
+    }, at);
     if (rep.important) {
       // 追溯：之前提过的同话题也转重要，别让前两次被压成卡片
       const back = markImportantByTopic(brain.memory, { who: obs.who ?? '', what: obs.what }, at);
@@ -760,7 +807,7 @@ export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
       brain.meta = brain.meta ?? {};
       brain.meta.lastAutoSettle = at;
       appendAudit(id, { kind: 'auto-settle', episodes: eps });
-      saveBrain(brain);
+      scheduleSave(brain);
       settleBrain(id, at);
     }
   } catch { /* 结算失败不影响这一条 */ }
@@ -849,7 +896,7 @@ export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
   brain.meta.observations += 1;
   brain.meta.lastObservationAt = at;
   refreshBrief(brain);
-  saveBrain(brain);
+  scheduleSave(brain);
   return { brain, consistent, conflicting, label: brain.meta.lastLabel, evolved: doEvolve, remembered: doRemember };
 }
 
@@ -2826,7 +2873,12 @@ export function compareInKind(id = DEFAULT_ID, kind = '', apps = []) {
 export function startPlan(id = DEFAULT_ID, { goal = '', platform = '', maxSteps = 8, steps = null } = {}) {
   const b = ensureBrain(id);
   const r = makePlan(b, { goal, platform, maxSteps, steps });
-  if (!r.ok) return r;
+  if (!r.ok) {
+    noteStuck(b, { what: goal || '想做的那件事', reason: r.code ?? '' });
+    saveBrain(b);
+    return r;
+  }
+  clearStuck(b);
   b.plans = b.plans ?? {};
   b.plans[r.plan.id] = r.plan;
   saveBrain(b);
@@ -3084,7 +3136,11 @@ export function actOnThought(id = DEFAULT_ID, { dim = '', maxSteps = 6, force = 
   const dims = brain.need?.dims ?? {};
   const hint = String(dim || '');
   const pool = caps.filter((c) => (Array.isArray(c.actions) && c.actions.length) || (Array.isArray(c.steps) && c.steps.length));
-  if (!pool.length) return { ok: false, code: 'E_NO_STEPS', text: '能力都没写 steps/actions，不知道怎么拆。' };
+  if (!pool.length) {
+    noteStuck(brain, { what: '动手', reason: 'E_NO_STEPS' });
+    saveBrain(brain);
+    return { ok: false, code: 'E_NO_STEPS', text: '能力都没写 steps/actions，不知道怎么拆。' };
+  }
 
   const scored = pool
     .map((c) => {
@@ -3138,6 +3194,75 @@ export function answer(id = DEFAULT_ID, qid = '', { accept = true } = {}) {
   const r = answerQuestion(b, qid, { accept });
   if (r.ok) saveBrain(b);
   return { ...r, text: r.ok ? `记下了：${r.who} 的道歉${accept ? '算真心' : '不算'}。` : r.reason };
+}
+
+/** 她现在卡在哪（没有就是 null） */
+export function stuckOf(id = DEFAULT_ID) {
+  const b = ensureBrain(id);
+  const st = b.meta?.stuck;
+  if (!st) return { ok: true, stuck: null, text: '没什么卡住的。' };
+  const days = Math.floor((Date.now() - Number(st.at ?? 0)) / 86400000);
+  return { ok: true, stuck: st, text: `卡着：${st.what}（${st.reason || '不知道为啥'}，${days} 天）` };
+}
+
+/** 她拿不准好坏、先挂起的事 */
+export function pendingOf(id = DEFAULT_ID) {
+  const b = ensureBrain(id);
+  const list = pendingJudgments(b).map((p) => ({ id: p.id, who: p.who, text: p.text, asked: p.at }));
+  return {
+    ok: true,
+    list,
+    text: list.length
+      ? list.map((p) => `${p.who} 说「${p.text}」，我拿不准这是好意还是恶意 —— 你怎么看？（id: ${p.id}）`).join('\n')
+      : '没有拿不准的事。',
+  };
+}
+
+/** 主人给待定的事定性（good: -1 坏 / 0 中性 / 1 好） */
+export function settlePending(id = DEFAULT_ID, pid = '', { good = 0 } = {}) {
+  const b = ensureBrain(id);
+  const r = settleJudgment(b, pid, { good });
+  if (r.ok) saveBrain(b);
+  return { ...r, text: r.ok ? `记下了：${r.who} 那件事算${good > 0 ? '好意' : good < 0 ? '恶意' : '中性'}。` : r.reason };
+}
+
+/** 这一下该怎么回（策略，不是台词） */
+export function retortFor(id = DEFAULT_ID, { who = '', text = '', severity = 0.3, audience = 'group' } = {}) {
+  const b = ensureBrain(id);
+  const isOwner = !!(b.relation?.address && who === b.relation.address);
+  const r = chooseRetort(b, { who, text, severity, isOwner, audience });
+  return { ...r, text: `回法：${r.strategy}（${r.tone}、${r.length}）—— ${r.why}` };
+}
+
+/** 记"这回管不管用"，下次按经验选 */
+export function retortOutcome(id = DEFAULT_ID, strategy = '', outcome = '') {
+  const b = ensureBrain(id);
+  const r = recordRetortOutcome(b, strategy, outcome);
+  if (r.ok) saveBrain(b);
+  return { ...r, text: r.ok ? `记下了：${r.strategy} ${outcome === 'worked' ? '有效' : '翻车'}（${r.win}/${r.lose}）` : r.reason };
+}
+
+/** 她拿不准、想问你的所有事（道歉真假 + 好坏判断，一张表） */
+export function inbox(id = DEFAULT_ID) {
+  const b = ensureBrain(id);
+  const list = inboxOf(b);
+  return {
+    ok: true,
+    list,
+    text: list.length
+      ? list.map((q) => (q.kind === 'apology'
+        ? `[${q.id}] ${q.who} 说「${q.text}」，她拿不准是不是真心`
+        : `[${q.id}] ${q.who} 说「${q.text}」，她拿不准是善意还是恶意`)).join('\n')
+      : '没有要问的事。',
+  };
+}
+
+/** 回答收件箱里的一条（道歉：accept；好坏：good） */
+export function answerItem(id = DEFAULT_ID, qid = '', { accept = true, good = 0 } = {}) {
+  const b = ensureBrain(id);
+  const r = answerInbox(b, qid, { accept, good });
+  if (r.ok) saveBrain(b);
+  return { ...r, text: r.text ?? (r.ok ? '记下了。' : r.reason) };
 }
 
 export function snapshot(id = DEFAULT_ID) {
@@ -3249,6 +3374,7 @@ function snapshotInner(id = DEFAULT_ID) {
 
 /** 导出 / 导入：一条鱼可以搬家。 */
 export function exportBrain(id = DEFAULT_ID) {
+  try { flushPending(id); } catch { /* 忽略 */ }
   return JSON.parse(JSON.stringify(ensureBrain(id)));
 }
 

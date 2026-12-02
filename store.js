@@ -136,6 +136,22 @@ function yearOf(ms) {
 }
 
 /** 把一个年份的经历写成 jsonl（整年重写：一年最多一千多条，可接受） */
+/**
+ * 追加一条经历（不重写整个分片）。
+ *
+ * 以前每次 observe 都要把整年的分片读回来、合并、再整份写出去 —— 一年几千条时，
+ * 每条都写 200KB。现在只 append 一行，写入成本跟条数无关。
+ */
+export function appendYearShard(id, year, episode) {
+  ensureDir(yearsDir(id));
+  const file = yearFile(id, year);
+  const line = JSON.stringify({ ...episode, brainId: id }) + '\n';
+  withLock(id, () => {
+    try { fs.appendFileSync(file, line, 'utf8'); } catch { /* 追加失败下次补 */ }
+  });
+  return file;
+}
+
 function writeYearShard(id, year, list) {
   ensureDir(yearsDir(id));
   const file = yearFile(id, year);
@@ -303,7 +319,24 @@ export function listBrains() {
   }
 }
 
+/** 重启后：把"已落盘到哪儿"对齐到现有经历的最大时间，避免重复追加 */
+function syncShardCursor(brain) {
+  try {
+    const eps = brain?.memory?.episodes ?? [];
+    if (!eps.length) return;
+    const max = Math.max(...eps.map((e) => Number(e?.at) ?? 0));
+    brain.meta = brain.meta ?? {};
+    if (!(Number(brain.meta._shardAt ?? 0) >= max)) brain.meta._shardAt = max;
+  } catch { /* 忽略 */ }
+}
+
 export function loadBrain(id) {
+  const __lb = loadBrainInner(id);
+  if (__lb) syncShardCursor(__lb);
+  return __lb;
+}
+
+function loadBrainInner(id) {
   const file = brainFile(id);
   const mainExists = fs.existsSync(file);
   let main = readJson(file, null);
@@ -446,6 +479,42 @@ function withLock(id, fn) {
   }
 }
 
+const PENDING = new Map();
+let FLUSH_TIMER = null;
+
+/** 稍后写：150ms 内的多次改动合并成一次（observe 这种高频路径用） */
+export function scheduleSave(brain) {
+  try {
+    // 这一批的第一条立刻写（保证文件结构/索引随时是对的），
+    // 之后 150ms 内的连续改动才合并
+    const isFirst = !PENDING.has(brain.id);
+    PENDING.set(brain.id, brain);
+    if (isFirst) {
+      saveBrain(brain);
+      PENDING.delete(brain.id);
+    }
+    if (FLUSH_TIMER) return;
+    FLUSH_TIMER = setTimeout(() => { FLUSH_TIMER = null; flushPending(); }, 150);
+    if (typeof FLUSH_TIMER.unref === 'function') FLUSH_TIMER.unref();
+  } catch { saveBrain(brain); }
+}
+
+/** 立刻把挂起的写落盘（读之前、退出前都要调） */
+export function flushPending(id = null) {
+  const ids = id ? [id] : [...PENDING.keys()];
+  for (const k of ids) {
+    const b = PENDING.get(k);
+    if (!b) continue;
+    PENDING.delete(k);
+    try { saveBrain(b); } catch { /* 写失败下次再试 */ }
+  }
+}
+
+try {
+  process.on('exit', () => { try { flushPending(); } catch { /* 忽略 */ } });
+  process.on('beforeExit', () => { try { flushPending(); } catch { /* 忽略 */ } });
+} catch { /* 忽略 */ }
+
 export function saveBrain(brain) {
   return withLock(brain.id, () => saveBrainUnlocked(brain));
 }
@@ -466,31 +535,49 @@ function saveBrainUnlocked(brain) {
   } catch { /* 备份失败不影响写入 */ }
 
   // ── 经历按年分片，不进 brain.json ──
+  // 只追加"上次之后新增的"，不再整份重写（原实现每条都要重写整年）
   const eps = Array.isArray(brain.memory?.episodes) ? brain.memory.episodes : [];
-  const byYear = new Map();
-  for (const e of eps) {
-    const y = yearOf(e.at);
-    if (!byYear.has(y)) byYear.set(y, []);
-    byYear.get(y).push(e);
+  const shardAt = Number(brain.meta?._shardAt ?? 0);
+  const fresh = eps.filter((e) => Number(e?.at ?? 0) > shardAt);
+  if (fresh.length) {
+    const byYearFresh = new Map();
+    for (const e of fresh) {
+      const y = new Date(Number(e?.at) || Date.now()).getFullYear();
+      if (!byYearFresh.has(y)) byYearFresh.set(y, []);
+      byYearFresh.get(y).push(e);
+    }
+    for (const [y, list] of byYearFresh) {
+      for (const one of list) appendYearShard(brain.id, y, one);
+    }
+    brain.meta = brain.meta ?? {};
+    brain.meta._shardAt = Math.max(...fresh.map((e) => Number(e?.at) ?? 0));
   }
-
-  const shards = {};
-  for (const [y, list] of byYear) {
-    const meta = writeYearShard(brain.id, y, list);
-    if (meta) shards[y] = meta;
-  }
-  // 这一年被清空了（忘光了/搬家后没剩）→ 把文件删掉
+  
+  // 分片已经在上面"追加"过了；这里只做清理（某年被清空就删文件），不再重写整年
+  const years = new Set(eps.map((e) => yearOf(e.at)));
   try {
     const dir = yearsDir(brain.id);
     if (fs.existsSync(dir)) {
       for (const f of fs.readdirSync(dir)) {
         const y = Number(f.replace(/\.jsonl$/, ''));
-        if (Number.isFinite(y) && !shards[y]) {
+        if (Number.isFinite(y) && !years.has(y)) {
           try { fs.unlinkSync(path.join(dir, f)); } catch { /* 忽略 */ }
         }
       }
     }
   } catch { /* 读不到目录就算了 */ }
+
+  // 索引要保留每一年"最后一条的时间"（to）—— 加载时靠它判断窗口，
+  // 只写 count 会让所有年份都被当成"很久以前"，懒加载失效（2019 也被读进来）
+  const shards = { ...(brain.memory?.shards ?? {}) };
+  for (const y of years) {
+    const list = eps.filter((e) => yearOf(e.at) === y);
+    const ats = list.map((e) => Number(e.at) || 0).filter(Boolean);
+    shards[y] = {
+      count: list.length,
+      ...(ats.length ? { from: Math.min(...ats), to: Math.max(...ats) } : {}),
+    };
+  }
 
   const out = {
     ...brain,

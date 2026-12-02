@@ -10,7 +10,8 @@
 //
 // 这不是"情绪"，是"对某个人的账"。
 
-import { judgeApology, apologyEffect } from './apology.js';
+import { judgeApology, apologyEffect, learnApologyLesson } from './apology.js';
+import { settleJudgment } from './value.js';
 
 const DAY = 86400000;
 
@@ -46,15 +47,24 @@ export function assessSeverity(brain, { who = '', text = '', valence = 0, intens
   const v = Number(valence) || 0;
   let s = Math.abs(v) * 0.6 + Math.min(1, Number(intensity) || 0.5) * 0.4;
   const severe = SEVERE_RE.test(t);
+  let jokePattern = false;
   if (severe) s += 0.25;
-  if (JOKE_RE.test(t)) s -= 0.2;
+  if (JOKE_RE.test(t)) {
+    s -= 0.2;
+    // 同一个人的"玩笑"第 3 次起：以玩笑为名的贬低
+    const jokes = Number(brain?.meta?.jokeCounts?.[who] ?? 0);
+    if (jokes >= 3) {
+      s = Math.max(s, severe ? 0.45 : 0.3);
+      jokePattern = true;
+    }
+  }
   // 只有"明确是好事"才打折；valence 没传（0）不等于好事
   if (v > 0.1) s *= 0.3;
   // 骂人本身就是负向：光凭字面也得算一笔账
   if (severe && v <= 0) s = Math.max(s, 0.45);
   s *= closenessFactor(brain, who);
   s = Math.max(0, Math.min(1, s));
-  return { severity: Number(s.toFixed(3)), apology: false };
+  return { severity: Number(s.toFixed(3)), apology: false, jokePattern };
 }
 
 /** 半衰期：越严重，退得越慢 */
@@ -123,7 +133,7 @@ export function noteApology(brain, who, text = '', now = Date.now()) {
   const rec = brain.meta.grudges[name];
   if (!rec) return { ok: false, reason: '本来也没记他的账' };
 
-  const judge = judgeApology(text);
+  const judge = judgeApology(text, { lessons: brain.meta?.apologyLessons ?? [], who: name });
   const level = decayedLevel(rec, now);
   const eff = apologyEffect(level, judge);
   rec.apologies = Number(rec.apologies ?? 0) + 1;
@@ -176,6 +186,11 @@ export function answerQuestion(brain, id, { accept = true } = {}, now = Date.now
   const rec = brain.meta.grudges?.[q.who];
   if (rec && q.kind === 'apology') {
     const level = decayedLevel(rec, now);
+    // 主人说"不算真心" → 记成教训，下次同款她自己认得出来
+    if (!accept) {
+      const L = learnApologyLesson(brain, q.who, q.text, now);
+      if (L) q.learned = L.kw;
+    }
     rec.level = Number(((accept ? level * 0.45 : Math.min(1, level * 1.1))).toFixed(4));
     rec.at = now;
     rec.forgiven = false;
@@ -211,4 +226,43 @@ export function grudgesOf(brain, now = Date.now()) {
     });
   }
   return out.sort((a, b) => b.level - a.level);
+}
+
+/**
+ * 统一收件箱：所有"我拿不准、想问你"的事放一张表。
+ *
+ * 以前分两套（questions 道歉 / pending 好坏），宿主得记两个入口。
+ * 现在只有一套，内部还是按 kind 走各自的处理逻辑。
+ */
+export function inboxOf(brain, now = Date.now()) {
+  const out = [];
+  for (const q of (brain?.meta?.questions ?? [])) {
+    if (q.answered) continue;
+    out.push({ id: q.id, kind: 'apology', who: q.who, text: q.text, at: q.at, sincerity: q.sincerity });
+  }
+  for (const p of (brain?.meta?.pending ?? [])) {
+    out.push({ id: p.id, kind: 'value', who: p.who, text: p.text, at: p.at, guess: p.guess });
+  }
+  return out.sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+}
+
+/**
+ * 回答收件箱里的一条。
+ *
+ * apology: accept（true 真心 / false 假）
+ * value:   good（-1 恶意 / 0 中性 / 1 好意）
+ */
+export function answerInbox(brain, id = '', { accept = true, good = 0 } = {}, now = Date.now()) {
+  const q = (brain?.meta?.questions ?? []).find((x) => x.id === id && !x.answered);
+  if (q) {
+    const r = answerQuestion(brain, id, { accept }, now);
+    return { ...r, kind: 'apology', text: r.ok ? `记下了：${q.who} 的道歉${accept ? '算真心' : '不算真心'}。` : r.reason };
+  }
+  const p = (brain?.meta?.pending ?? []).find((x) => x.id === id);
+  if (p) {
+    const r = settleJudgment(brain, id, { good }, now);
+    const n = Number(good);
+    return { ...r, kind: 'value', text: `记下了：${p.who} 那件事算${n > 0 ? '好意' : n < 0 ? '恶意' : '中性'}。` };
+  }
+  return { ok: false, reason: '没有这条问题（可能已经答过）' };
 }

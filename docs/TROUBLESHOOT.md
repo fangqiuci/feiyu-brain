@@ -49,7 +49,7 @@ $env:ELECTRON_RUN_AS_NODE="1"
 
 ```jsonc
 {
-  "dependencies": { "feiyu-brain": "^1.6.0" },
+  "dependencies": { "feiyu-brain": "^2.9.0" },
   "dsh": {
     "profile": {
       "bundles": [ "...", "feiyu-brain" ]   // ← 这一行最容易漏
