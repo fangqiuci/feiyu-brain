@@ -1,4 +1,5 @@
 // 验证 DSH 插件形态：apply 能把 14 个工具都注册上，每个都能跑通。
+import { execFileSync } from 'node:child_process';
 //
 //   node scripts/test-dsh-plugin.mjs
 //
@@ -59,8 +60,8 @@ t('仍然 re-export 了库 API（两种用法共用一个包）', () => {
 
 mod.apply(ctx, { brainId: 'dsh', dataDir: tmp, roleDir: roles, mode: 'full' });
 
-t('注册了 16 个工具（full 模式）', () => {
-  if (tools.length !== 16) throw new Error(`实际 ${tools.length} 个：${tools.map((x) => x.name).join(',')}`);
+t('注册了 17 个工具（full 模式）', () => {
+  if (tools.length !== 17) throw new Error(`实际 ${tools.length} 个：${tools.map((x) => x.name).join(',')}`);
 });
 
 t('工具名符合约定', () => {
@@ -68,9 +69,22 @@ t('工具名符合约定', () => {
   const want = [
     'feiyu_act', 'feiyu_app', 'feiyu_capability', 'feiyu_diary', 'feiyu_emotion', 'feiyu_feel',
     'feiyu_intent', 'feiyu_lint', 'feiyu_mind', 'feiyu_observe', 'feiyu_plan', 'feiyu_pulse',
-    'feiyu_snapshot', 'feiyu_status', 'feiyu_tick', 'feiyu_wake',
+    'feiyu_snapshot', 'feiyu_starmap', 'feiyu_status', 'feiyu_tick', 'feiyu_wake',
   ].join(',');
   if (names !== want) throw new Error(names);
+});
+
+await ta('plan id 塞进 id 也不该崩（以前会报"找不到角色卡"）', async () => {
+  const capTool = tools.find((x) => x.name === 'feiyu_capability');
+  await capTool.execute({ action: 'add', name: 'douyin', label: '刷短视频', tags: ['抖音'], actions: 'open,scroll' });
+  const planTool = tools.find((x) => x.name === 'feiyu_plan');
+  const r = planTool.execute;
+  const st = await r({ id: 'dsh', action: 'start', goal: '刷会儿抖音' });
+  if (!st.ok) throw new Error('start 失败：' + st.text);
+  // 故意把 planId 当成 id 传（宿主的常见误用）
+  const nx = await r({ id: st.planId, action: 'next', ok: true });
+  if (/角色卡/.test(String(nx.text))) throw new Error('又报找不到角色卡了');
+  if (!nx.ok) throw new Error('把 planId 塞进 id 后没走到计划：' + String(nx.text).slice(0, 60));
 });
 
 t('每个工具都有 description 和 parameters', () => {
@@ -112,15 +126,31 @@ await ta('feiyu_tick 能结算', async () => {
 });
 
 await ta('没有角色卡时给的是人话，不是堆栈', async () => {
+  // 独立进程：同进程里前面的 apply 已经切过 dataDir，store 不会中途搬家
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'feiyu-nocard-'));
-  // 用一个全新的模块实例，避免模块级 cache 把之前出生的鱼带过来
-  const mod2 = await import(`../lib/dsh-plugin.mjs?fresh=${Date.now()}`);
-  const tools2 = [];
-  const ctx2 = { tools: { register: (s) => tools2.push(s) }, logger: {} };
-  mod2.apply(ctx2, { brainId: 'nocard', dataDir: empty, roleDir: path.join(empty, 'roles') });
-  const st = tools2.find((x) => x.name === 'feiyu_status');
-  const out = await st.execute({});
-  if (out.ok !== false) throw new Error('找不到卡竟然成功了');
+  const modUrl = 'file:///' + path.join(process.cwd(), 'lib', 'dsh-plugin.mjs').replace(/\\/g, '/');
+  const code = `
+    try {
+      const mod = await import(${JSON.stringify(modUrl)});
+      const tools = [];
+      mod.apply({ tools: { register: (x) => tools.push(x) }, logger: {} }, { brainId: 'nocard', dataDir: ${JSON.stringify(empty)}, roleDir: ${JSON.stringify(path.join(empty, 'roles'))} });
+      const st = tools.find((x) => x.name === 'feiyu_status');
+      const out = await st.execute({});
+      console.log(JSON.stringify({ ok: out.ok, text: out.text }));
+    } catch (e) {
+      console.log(JSON.stringify({ ok: 'THROW', text: e.message }));
+    }
+  `;
+  let raw = '';
+  try {
+    raw = execFileSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8' });
+  } catch (e) {
+    raw = String(e.stdout ?? '') + String(e.stderr ?? '');
+  }
+  const line = raw.trim().split('\n').filter(Boolean).pop() ?? '{}';
+  const out = JSON.parse(line);
+  if (out.ok === 'THROW') throw new Error('抛异常了：' + out.text);
+  if (out.ok !== false) throw new Error('找不到卡竟然成功了：' + JSON.stringify(out).slice(0, 160));
   if (!/角色卡|roleDir|current-role/.test(out.text)) throw new Error(`提示没有可操作性：${out.text}`);
 });
 

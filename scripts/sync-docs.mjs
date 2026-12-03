@@ -22,7 +22,7 @@ const lib = fs.readdirSync('lib').filter((f) => f.endsWith('.mjs')).length;
 
 const p = 'docs/OVERVIEW.md';
 let s = fs.readFileSync(p, 'utf8');
-s = s.replace(/截至 \*\*\d+\.\d+\.\d+\*\*（[^）]*）/g, `截至 **${pkg.version}**（2026-12-02）`);
+s = s.replace(/截至 \*\*\d+\.\d+\.\d+\*\*（[^）]*）/g, `截至 **${pkg.version}**（${new Date().toISOString().slice(0, 10)}）`);
 s = s.replace(/\d+ 个 core 模块 \+ \d+ 个 lib 模块/g, `${core} 个 core 模块 + ${lib} 个 lib 模块`);
 s = s.replace(/· \d+ 项自测/g, `· ${selftest} 项自测`);
 s = s.replace(/selftest\s+\d+ 项/g, `selftest         ${selftest} 项`);

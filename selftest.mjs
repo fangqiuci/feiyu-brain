@@ -1621,6 +1621,77 @@ t('goal 点名了能力才用它；没点名且说得很具体就明说不知道
   assert.equal(vague.ok, true, '泛泛的说法应该能用唯一能力');
 });
 
+
+console.log('\n── 星图彩蛋（三次永久销毁）──');
+
+t('星图三次用完就永久销毁，脚本文件不被改写', () => {
+  const id = 'map_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'map-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  brain.observe(id, { who: '老爹', text: '今天聊猫' });
+
+  const scriptFile = new URL('./scripts/starmap-easter.mjs', import.meta.url);
+  const sizeBefore = fs.statSync(scriptFile).size;
+
+  for (let i = 1; i <= 3; i += 1) {
+    const r = brain.starmapOpen(id);
+    assert.equal(r.ok, true, '第 ' + i + ' 次打不开：' + r.text);
+    assert.ok(fs.existsSync(r.path), 'html 没生成');
+  }
+  const fourth = brain.starmapOpen(id);
+  assert.equal(fourth.ok, false);
+  assert.equal(fourth.code, 'E_STARMAP_DESTROYED');
+
+  // 全局标记在数据目录根部：删鱼也带不走
+  assert.ok(fs.existsSync(path.join(tmp, '.starmap-destroyed')), '没有全局销毁标记');
+  assert.equal(fs.statSync(scriptFile).size, sizeBefore, '脚本被改写了');
+});
+
+t('暗号能识别别名，也能由宿主显式传 flags', () => {
+  const id = 'map2_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'map2-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  brain.observe(id, { who: '老爹', text: '那个大肥鱼星图是什么' });
+  assert.equal(brain.starmapHeard('那个大肥鱼星图'), true);
+  assert.equal(brain.exportBrain(id).meta.starMap.unlocked, true, '别名没解锁');
+});
+
+t('星图节点带细节（点开能看）', () => {
+  const id = 'map3_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'map3-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。\n- 我嘴硬\n- 我好奇', cardName: '鱼' });
+  for (let i = 0; i < 6; i += 1) brain.observe(id, { who: '老爹', text: '今天聊猫，很开心' + i });
+  const r = brain.starmapOpen(id);
+  const html = fs.readFileSync(r.path, 'utf8');
+  assert.ok(html.includes('id="detail"'), '没有细节面板');
+  assert.ok(html.includes('showD'), '没有点击逻辑');
+  const m = html.match(/var N=(\[.*?\]),C=/s);
+  assert.ok(m, '节点数据没嵌进去');
+  const nodes = JSON.parse(m[1]);
+  assert.ok(nodes.some((n) => n.d && Array.isArray(n.d.lines) && n.d.lines.length), '节点没有细节内容');
+});
+
+
+t('坏档自愈会立刻回写（wake 之后磁盘就修好）', () => {
+  const id = 'heal_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'heal-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  brain.observe(id, { who: '老爹', text: '第 1 条' });
+  brain.exportBrain(id);
+
+  const file = path.join(tmp, 'brains', id, 'brain.json');
+  fs.writeFileSync(file, '{坏 json', 'utf8');
+  brain.forgetCache(id);
+  brain.wakeLine(id, { who: '老爹', text: '在吗' });
+
+  const raw = fs.readFileSync(file, 'utf8');
+  assert.ok(raw.trim().startsWith('{') && raw.includes('"id"'), 'wake 之后磁盘还是坏的');
+});
+
 console.log(`\n${'─'.repeat(40)}`);
 console.log(`通过 ${pass} 项，失败 ${fails.length} 项`);
 if (fails.length) {

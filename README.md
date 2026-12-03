@@ -65,7 +65,7 @@ Node ≥ 20。零依赖。
 **① 默认只给脑子，不给手。**
 
 ```
-kernel（默认）  15 个工具：不碰你的设备
+kernel（默认）16 个工具：不碰你的设备
 full            16 个：多一个 feiyu_app（开程序、截屏）
 ```
 
@@ -128,7 +128,7 @@ dsh.plugin('feiyu-brain', { mode: 'full' })   // 想要那只手才开
 
 ---
 
-插件形态默认注册 **15 个**工具（`mode:'full'` 时 16 个）。
+插件形态默认注册 **16 个**工具（`mode:'full'` 时 17 个）。
 
 | 工具 | 干什么 | 模式 |
 |---|---|---|
@@ -144,6 +144,7 @@ dsh.plugin('feiyu-brain', { mode: 'full' })   // 想要那只手才开
 | `feiyu_emotion` | **情绪与人格的细节**：why 为什么烦 / toward 对谁什么感觉 / baseline 底色 / reappraise 重评 / comfort 哄 / grudge 记着谁的账 / forgive 放下 / inbox 要问你的 / ask / answer / pending / settle / retort 怎么回 / outcome 记结果 | both |
 | `feiyu_pulse` | **心跳**：让她自己冒出念头（每 10 分钟调一次即可） | both |
 | `feiyu_mind` | **她心里挂着的事**：期待（到期没兑现＝落空）、惦记（主动开口的理由） | both |
+| `feiyu_starmap` | 星图彩蛋（open 开图 / status 看还剩几次，三次用完永久销毁） | both |
 | `feiyu_lint` | 卡体检：哪几行会变成"她是谁"，哪几行像操作手册该拆出去 | both |
 | `feiyu_snapshot` | 存档 / 回滚 / 列快照 | both |
 | `feiyu_diary` | 她自己的日记：取素材 / 写回去 / 翻旧账 | both |

@@ -53,6 +53,8 @@ function clearStuck(brain) {
   try { if (brain.meta?.stuck) delete brain.meta.stuck; } catch { /* 忽略 */ }
 }
 import { judgeValue, pendJudgment, settleJudgment, pendingJudgments } from './core/value.js';
+import { heardPhrase, buildNodes, renderHtml, isDestroyedGlobal, markDestroyedGlobal } from './lib/starmap.mjs';
+import { sidebarHtml } from './lib/panel.mjs';
 import { chooseRetort, recordRetortOutcome } from './core/retort.js';
 import { assessSeverity, fileGrievance, noteApology, forgive as forgivePerson, grudgeLevel, grudgeMoodOffset, grudgesOf, questionsOf, answerQuestion, inboxOf, answerInbox } from './core/grievance.js';
 import { computeDrift, applyDrift, biasOf, DRIFT_INTERVAL } from './core/drift.js';
@@ -862,7 +864,9 @@ export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
 
   // 暗号：她对这句话有反应（星图彩蛋的开关）
   try {
-    if (String(ev?.text ?? ev?.what ?? '').includes('超级大肥鱼星图')) {
+    const _smText = String(ev?.text ?? ev?.what ?? '');
+  const _smFlags = Array.isArray(ev?.flags) ? ev.flags.map((x) => String(x).toLowerCase()) : [];
+  if (_smFlags.includes('starmap') || heardPhrase(_smText)) {
       brain.meta = brain.meta ?? {};
       brain.meta.starMap = { unlocked: true, at: Date.now() };
     }
@@ -3267,6 +3271,67 @@ export function answerItem(id = DEFAULT_ID, qid = '', { accept = true, good = 0 
   const r = answerInbox(b, qid, { accept, good });
   if (r.ok) saveBrain(b);
   return { ...r, text: r.text ?? (r.ok ? '记下了。' : r.reason) };
+}
+
+/**
+ * 打开星图（三次用完后彻底销毁，连宿主也恢复不了）
+ *
+ *   starmapOpen(id, { preview: true })  预览不计次
+ */
+export function starmapOpen(id = DEFAULT_ID, { preview = false, max = 3 } = {}) {
+  const brain = ensureBrain(id);
+  if (isDestroyedGlobal(dataDir())) {
+    return { ok: false, code: 'E_STARMAP_DESTROYED', used: max, left: 0, destroyed: true, text: '星图道具已经用完了 —— 三次就是三次，删鱼重装也回不来。' };
+  }
+
+  const pre = starMapUse(id, { max, peek: true });
+  if (!preview && (pre.destroyed || pre.left <= 0)) {
+    markDestroyedGlobal(dataDir(), { brainId: id, reason: 'exhausted' });
+    return { ok: false, code: 'E_STARMAP_DESTROYED', used: pre.used, left: 0, destroyed: true, text: '三次用完了，星图不会再开了。' };
+  }
+
+  const gate = preview ? pre : starMapUse(id, { max });
+  const b = exportBrain(id);
+  const nodes = buildNodes(b);
+  const out = path.join(dataDir(), 'starmap', `star-map-${id}.html`);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, renderHtml({
+    id,
+    nodes,
+    sideHtml: sidebarHtml({ exportBrain }, id),
+    preview,
+    css: '',
+    info: preview ? '预览 · 不计次' : `第 ${gate.used} 次 / 共 ${max} 次`,
+  }), 'utf8');
+
+  const destroyed = !preview && gate.destroyed;
+  if (destroyed) markDestroyedGlobal(dataDir(), { brainId: id, reason: 'exhausted' });
+  return {
+    ok: true,
+    path: out,
+    nodes: nodes.length,
+    used: preview ? pre.used : gate.used,
+    left: preview ? pre.left : gate.left,
+    destroyed: destroyed || isDestroyedGlobal(dataDir()),
+    text: [
+      '星图开好了：' + out,
+      '节点 ' + nodes.length + ' 个 · ' + (preview
+        ? '预览（不计次）'
+        : ('第 ' + gate.used + ' 次 / 共 ' + max + ' 次')),
+    ].join('\n') + (destroyed ? '\n三次用完了，道具销毁。' : ''),
+  };
+}
+
+/** 只看还剩几次，不计次 */
+export function starmapStatus(id = DEFAULT_ID, { max = 3 } = {}) {
+  const g = starMapUse(id, { max, peek: true });
+  const dead = isDestroyedGlobal(dataDir()) || g.destroyed;
+  return { ...g, destroyed: dead, ok: true, text: dead ? '星图道具已用完。' : `还能开 ${g.left} 次。` };
+}
+
+/** 她听没听出暗号（给宿主判断用） */
+export function starmapHeard(text) {
+  return heardPhrase(text);
 }
 
 export function snapshot(id = DEFAULT_ID) {

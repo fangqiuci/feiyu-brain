@@ -1,8 +1,84 @@
 # 更新日志
 
-从 1.6.0 到 2.9.6。
+从 1.6.0 到 2.9.7。
 
 ---
+
+## 2.9.7（2026-12-03）
+
+**星图彩蛋修好了：有工具入口、节点可点开看细节、三次用完永久销毁且不再改写源码。**
+
+### ① 暗号能开图了（以前只有 CLI 能开）
+
+新增工具 `feiyu_starmap`：
+
+```
+feiyu_starmap({ action: "open" })    → 生成 html，返回路径 / 节点数 / 第几次
+feiyu_starmap({ action: "status" })  → { used, left, destroyed }
+feiyu_starmap({ action: "open", preview: true }) → 预览不计次
+```
+
+暗号匹配放宽为别名：`超级大肥鱼星图` / `大肥鱼星图` / `星图`（忽略空格标点）。
+宿主也可以直接 `feiyu_observe({ flags: ["starmap"] })`，不依赖模型逐字复述。
+
+### ② 星图节点能点开看细节
+
+每个节点现在带一份细节（类型 / 数值 / 原话摘录 / 时间 / 次数）：
+
+```
+人 · 阿肥        打过 12 次交道 · 最近一次 2026-12-02 15:10
+话题 · 猫        提过 7 次 · 例如：「今天见到猫了」
+性格 · 嘴硬      强度 0.82
+```
+
+点击右侧弹出详情卡，再点空白处收起。
+
+### ③ 三次用完 = 永久销毁（连重装也回不来）
+
+旧版会**把 scripts/starmap-easter.mjs 覆写成一行注释** —— 升级/重装都得踩。
+现在只写软标记：
+
+```
+brain.meta.starMap.destroyed = true
+<dataDir>/.starmap-destroyed      ← 删鱼、重装插件都带不走
+```
+
+脚本文件一字不动（实测 1862 字节，跑三次前后一样）。
+
+### ④ 顺手删掉双源残留
+
+`scripts/starmap-easter.mjs` 里的 `STATE = starmap-uses.json` 死代码删了，计数只有 `brain.meta.starMap` 一处。
+
+### ⑤ 插件市场元数据
+
+市场条目是**另一个仓库**（`awesome-dsh-plugin/awesome-dsh-plugin` 的 `data/plugins/fangqiuci__feiyu-brain.yml`），
+它显示的版本来自那边的索引，不会跟着 npm 自动变。
+
+这次补齐了两件能自动生效的事：
+
+```
+① package.json 加 keywords: dsh / dsh-plugin / deepseek-harness
+   （npm 的 keyword 搜索按这个找插件，之前我们搜不到）
+② market/fangqiuci__feiyu-brain.yml 更新到 17 工具的现状
+```
+
+**还差一步**：把这份 yml 提交到 awesome-dsh-plugin（PR），或者等它的索引重跑。
+不提交的话，市场上那条永远是旧描述 + 旧版本号。
+
+
+### ⑥ 2.9.6 测试报告的三条
+
+- **P2 `feiyu_plan` 的 `id` 被当成脑 id**：schema 里 `id` 明明写着"计划 id"，但 `idOf()` 拿它去找鱼，传 plan id 就报"找不到角色卡"。
+  现在：`id` / `brainId` 都是脑 id，`planId` 才是计划 id；另外 `id` 以 `plan_` 开头时自动当 planId 用（容错旧写法）。
+- **P3 坏档自愈"不回写"**：本地实测 wake 之后磁盘就修好了（新增测试）。报告里的现象可能是主档和备份同时坏 —— 那种情况按设计拒绝重生，不自动修。
+- **P3 20 年归档 1.57 MB**：暂不压。归档是"原文还能翻出来"的底线，压了就要额外解压路径；等真有 5000 万条的场景再上 gz 分卷。
+
+### ⑦ 顺带修好的测试脆弱点
+
+「没有角色卡时给人话」这条测试原来在同一个进程里调 `apply` 切 dataDir，
+但 store 不会中途搬家，测到的其实是上一个场景的鱼（2.9.6 起一直假通过）。
+现在改成**独立子进程**跑，才是真的"全新环境、没有卡"。
+
 
 ## 2.9.6（2026-12-02）
 
