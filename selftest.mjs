@@ -1692,6 +1692,65 @@ t('坏档自愈会立刻回写（wake 之后磁盘就修好）', () => {
   assert.ok(raw.trim().startsWith('{') && raw.includes('"id"'), 'wake 之后磁盘还是坏的');
 });
 
+
+console.log('\n── 2.9.7 报告四条 ──');
+
+t('plan_ 开头的 id 不许建鱼', () => {
+  const id = 'np_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'np-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  let threw = false;
+  try { brain.ensureBrain('plan_abc123'); } catch { threw = true; }
+  assert.equal(threw, true, '没拦住 plan_ id');
+  const dirs = fs.readdirSync(path.join(tmp, 'brains'));
+  assert.equal(dirs.includes('plan_abc123'), false, '建出了空鱼目录');
+});
+
+t('对象写法的能力动作能生成真工具名', () => {
+  const id = 'act_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'act-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  for (const c of caps.listCapabilities()) caps.unregisterCapability(c.name);
+  caps.registerCapability({ name: 'douyin', label: '刷短视频', tags: ['抖音'], actions: [{ tool: 'open' }, { action: 'scroll' }] });
+  const r = brain.startPlan(id, { goal: '刷会儿抖音' });
+  assert.equal(r.ok, true, r.text);
+  assert.equal(String(r.text).includes('[object Object]'), false, '工具名坏了：' + r.text);
+  assert.ok(/douyin_open/.test(String(r.text)), '没有真工具名');
+});
+
+t('只写 steps 的能力，泛目标也能兜底', () => {
+  const id = 'st_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'st-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  for (const c of caps.listCapabilities()) caps.unregisterCapability(c.name);
+  caps.registerCapability({ name: 'music', label: '听歌', steps: [{ tool: 'open' }, { tool: 'play' }] });
+  const r = brain.startPlan(id, { goal: '随便看看' });
+  assert.equal(r.ok, true, r.code + ' ' + r.text);
+});
+
+
+console.log('\n── 星图：原文不被吃掉 / 暗号不被泛化 ──');
+
+t('星图节点保留原文里的 < > &（转义，不是删除）', () => {
+  const id = 'esc_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'esc-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  brain.observe(id, { who: '老爹', text: 'A<B & C>D' });
+  const r = brain.starmapOpen(id);
+  const html = fs.readFileSync(r.path, 'utf8');
+  assert.ok(html.includes('&lt;') && html.includes('&amp;'), '尖括号/& 被吃掉了');
+});
+
+t('单独说「星图」不触发，必须带上大肥鱼', () => {
+  assert.equal(brain.starmapHeard('星图'), false);
+  assert.equal(brain.starmapHeard('大肥鱼星图'), true);
+  assert.equal(brain.starmapHeard('超级大肥鱼星图'), true);
+});
+
 console.log(`\n${'─'.repeat(40)}`);
 console.log(`通过 ${pass} 项，失败 ${fails.length} 项`);
 if (fails.length) {

@@ -2,8 +2,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const HOME = process.env.SIM_HOME;
-const PKG_ROOT = path.join(HOME, 'node_modules', 'feiyu-brain');
+const HOME = process.env.SIM_HOME || path.join((await import('node:os')).tmpdir(), 'feiyu-sim-home');
+const PKG_ROOT = fs.existsSync(path.join(HOME, 'node_modules', 'feiyu-brain'))
+  ? path.join(HOME, 'node_modules', 'feiyu-brain')
+  : path.resolve('.');
 const dataDir = path.join(HOME, 'state');
 const roleDir = path.join(HOME, 'roles');
 fs.mkdirSync(dataDir, { recursive: true });
@@ -18,7 +20,8 @@ const bad = (m) => problems.push(m);
 const pkg = JSON.parse(fs.readFileSync(path.join(PKG_ROOT, 'package.json'), 'utf8'));
 ok(`包：${pkg.name}@${pkg.version} · keywords=${(pkg.keywords || []).includes('dsh-plugin') ? '有 dsh-plugin' : '缺 dsh-plugin'}`);
 
-const plugin = await import('feiyu-brain');
+let plugin;
+try { plugin = await import('feiyu-brain'); } catch { plugin = await import('../lib/dsh-plugin.mjs'); }
 ok(`入口：name=${plugin.name} inject=${JSON.stringify(plugin.inject)} apply=${typeof plugin.apply}`);
 
 const tools = [];

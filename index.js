@@ -373,6 +373,11 @@ export function birth({ id = DEFAULT_ID, relation = 'parent', address = '', card
 
 /** 取（或按需出生）。 */
 export function ensureBrain(id = DEFAULT_ID) {
+  const _key = String(id ?? DEFAULT_ID);
+  // plan_ 开头的是计划 id，不是脑 id。以前会被当成鱼名建出一条空鱼（brains/plan_xxx）
+  if (_key.startsWith('plan_')) {
+    throw new Error('❌ 「' + _key + '」是计划 id，不是脑 id。脑 id 用 id / brainId，计划 id 用 planId。');
+  }
   try { useBrain(id); } catch { /* 切表失败不影响读脑 */ }
   if (cache.has(id)) return cache.get(id);
   let brain = loadBrain(id);
@@ -3299,7 +3304,6 @@ export function starmapOpen(id = DEFAULT_ID, { preview = false, max = 3 } = {}) 
     id,
     nodes,
     sideHtml: sidebarHtml({ exportBrain }, id),
-    preview,
     css: '',
     info: preview ? '预览 · 不计次' : `第 ${gate.used} 次 / 共 ${max} 次`,
   }), 'utf8');

@@ -39,9 +39,4 @@ if (!preview) {
   } catch { console.log('双击打开：' + r.path); }
 }
 
-// 留一个只读的"已销毁"提示文件，方便人看（不参与逻辑）
-if (r.destroyed) {
-  try {
-    fs.writeFileSync(new URL('./STARMAP-DESTROYED.txt', import.meta.url), '星图三次用完了。这是彩蛋的结局，不是 bug。\n', 'utf8');
-  } catch { /* 忽略 */ }
-}
+// 三次用完只写数据目录里的标记（lib/starmap.mjs 负责），不动包内任何文件

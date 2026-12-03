@@ -1,6 +1,6 @@
 {
   "name": "feiyu-brain",
-  "version": "2.9.7",
+  "version": "2.9.8",
   "description": "一颗会变的脑子：自己会冒出念头、认软件的类、会试错；而且能离开 DSH 活。",
   "type": "module",
   "license": "MIT",
@@ -83,6 +83,7 @@
     "map": "node scripts/starmap-easter.mjs",
     "selfcheck": "node scripts/selfcheck-brain.mjs",
     "poster": "node scripts/make-poster.mjs",
-    "sync:docs": "node scripts/sync-docs.mjs"
+    "sync:docs": "node scripts/sync-docs.mjs",
+    "sim": "node scripts/sim-host.mjs"
   }
 }

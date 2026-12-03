@@ -66,7 +66,7 @@ Node ≥ 20。零依赖。
 
 ```
 kernel（默认）16 个工具：不碰你的设备
-full            16 个：多一个 feiyu_app（开程序、截屏）
+full            17 个：多一个 feiyu_app（开程序、截屏）
 ```
 
 要手就写 `mode: 'full'`。**这不是缺功能，是 1.7 起的分工。**
@@ -117,8 +117,8 @@ feiyu_capability({ action:'add', name:'send_message', description:'往会话发�
 
 | 模式 | 谁用 | 注册什么 | 会不会碰你的设备 |
 |---|---|---|---|
-| **kernel**（默认） | 已有完整 bot（aurorabot / fish-soul / 自己的） | 11 个：状态 / 记忆 / 意图 / 计划 | **不碰** |
-| **full** | 自己没有 bot，想开箱就能动 | 12 个：多一个 `feiyu_app`（开程序、截屏） | 会，但危险动作要批准 |
+| **kernel**（默认） | 已有完整 bot（aurorabot / fish-soul / 自己的） | 16 个：状态 / 记忆 / 意图 / 计划 | **不碰** |
+| **full** | 自己没有 bot，想开箱就能动 | 17 个：多一个 `feiyu_app`（开程序、截屏） | 会，但危险动作要批准 |
 
 ```js
 dsh.plugin('feiyu-brain', { mode: 'full' })   // 想要那只手才开
