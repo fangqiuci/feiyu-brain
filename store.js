@@ -19,7 +19,10 @@ export const ROOT = path.resolve(HERE, '..', '..');
  * 数据写进去等于：升级/重装就丢，而且常常是只读。
  * 这时改用用户目录。仓库内开发（不在 node_modules 里）保持原行为。
  */
-const IN_NODE_MODULES = /[\\/]node_modules[\\/]/.test(ROOT);
+// 判的是"包自己"在不在 node_modules 里（HERE），不是它上面两层的仓库根（ROOT）。
+// 之前用 ROOT 判，装进 node_modules/feiyu-brain 时 ROOT 是项目根，永远判不出来，
+// 结果数据写到 项目/state 而不是 ~/.feiyu-brain。
+const IN_NODE_MODULES = /[\\/]node_modules[\\/]/.test(HERE);
 const USER_FALLBACK = path.join(os.homedir(), '.feiyu-brain');
 
 function defaultDataRoot() {
@@ -55,7 +58,10 @@ export function dataDirSource() {
 
 /** 装进 node_modules 且在写包里——这是要报警的情况 */
 export function isDataDirInsidePackage() {
-  return IN_NODE_MODULES && dataRoot.startsWith(ROOT + path.sep);
+  // "在包里"只能跟包目录（HERE）比。以前跟 ROOT（包上面两层）比，
+  // 安装后 ROOT 是项目根，几乎任何路径都算"在包里"，误报。
+  const root = HERE;
+  return dataRoot === root || dataRoot.startsWith(root + path.sep);
 }
 
 /** 宿主指定角色卡目录（roles/<名字>.md）。 */
@@ -75,8 +81,22 @@ export function brainsDir() {
 export const STATE_DIR = dataRoot;
 export const BRAINS_DIR = brainsDir();
 
+/** 脑 id：只允许安全字符，禁止路径分隔符 / .. / Windows 保留名 */
+export function assertSafeBrainId(id) {
+  const v = String(id ?? '');
+  if (!v) throw new Error('脑 id 不能为空');
+  if (v.length > 80) throw new Error('脑 id 太长（最多 80 字符）');
+  if (v === '.' || v === '..' || /[\\/]/.test(v) || v.includes('\0')) {
+    throw new Error('脑 id 不能包含路径分隔符或 ..（收到：' + v + '）');
+  }
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(v)) {
+    throw new Error('脑 id 不能用 Windows 保留名（收到：' + v + '）');
+  }
+  return v;
+}
+
 export function brainDir(id) {
-  return path.join(brainsDir(), id);
+  return path.join(brainsDir(), assertSafeBrainId(id));
 }
 
 export function brainFile(id) {
@@ -424,6 +444,24 @@ function loadBrainInner(id) {
     eps.push(...main.memory.recent);
   }
   main.memory.episodes = eps.sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+
+  // 兜底也要"自我修复"：读进来的经历比 recent 新/多时，把 recent 补上并回写。
+  // 否则从 .bak 恢复后（旧档、没 recent），一旦年档丢了就真的什么都想不起来。
+  try {
+    const want = main.memory.episodes.slice(-30);
+    const have = Array.isArray(main.memory.recent) ? main.memory.recent : [];
+    const haveAt = new Set(have.map((e) => e?.id ?? e?.at));
+    const missing = want.some((e) => !haveAt.has(e?.id ?? e?.at));
+    if (want.length && (missing || have.length < want.length)) {
+      main.memory.recent = want.map((e) => ({
+        id: e.id, at: e.at, who: e.who, what: e.what,
+        ...(e.important ? { important: true } : {}),
+        ...(e.repeat ? { repeat: e.repeat } : {}),
+      }));
+      try { writeJsonAtomic(file, main); } catch { /* 回写失败不影响这次读 */ }
+    }
+  } catch { /* 忽略 */ }
+
   return main;
 }
 
@@ -449,7 +487,7 @@ export function listYears(id) {
 // 同一进程里可重入：saveBrain 持有锁时，写分片不该再抢一次（以前会自锁 5 秒）
 const HELD_LOCKS = new Set();
 
-function withLock(id, fn) {
+export function withLock(id, fn) {
   if (HELD_LOCKS.has(id)) return fn();
   if (!fs.existsSync(brainDir(id))) ensureDir(brainDir(id));
   const lock = path.join(brainDir(id), '.lock');
@@ -519,12 +557,38 @@ try {
   process.on('beforeExit', () => { try { flushPending(); } catch { /* 忽略 */ } });
 } catch { /* 忽略 */ }
 
-export function saveBrain(brain) {
-  return withLock(brain.id, () => saveBrainUnlocked(brain));
+export function saveBrain(brain, { merge = false } = {}) {
+  return withLock(brain.id, () => saveBrainUnlocked(brain, { merge }));
 }
 
-function saveBrainUnlocked(brain) {
+function saveBrainUnlocked(brain, { merge = false } = {}) {
   const file = brainFile(brain.id);
+
+  // 多进程同时改脑时，后写的会把前一个进程新加的计划/念头覆盖掉。
+  // merge=true 的保存（起计划、收尾、记教训）先把磁盘上"我没有的"并进来。
+  if (merge) {
+    try {
+      const disk = readJson(file, null);
+      if (disk && typeof disk === 'object') {
+        if (disk.plans && typeof disk.plans === 'object') {
+          brain.plans = { ...disk.plans, ...(brain.plans ?? {}) };
+        }
+        const unionById = (a = [], b = []) => {
+          const seen = new Set((a ?? []).map((x) => x?.id ?? x?.text ?? JSON.stringify(x)));
+          return [...(a ?? []), ...(b ?? []).filter((x) => !seen.has(x?.id ?? x?.text ?? JSON.stringify(x)))];
+        };
+        brain.meta = brain.meta ?? {};
+        const dm = disk.meta ?? {};
+        brain.meta.pending = unionById(brain.meta.pending, dm.pending).slice(-200);
+        brain.meta.questions = unionById(brain.meta.questions, dm.questions).slice(-200);
+        brain.meta.valueLessons = unionById(brain.meta.valueLessons, dm.valueLessons).slice(-50);
+        if (dm.retortStats) brain.meta.retortStats = { ...dm.retortStats, ...(brain.meta.retortStats ?? {}) };
+        brain.memory = brain.memory ?? {};
+        brain.memory.wants = unionById(brain.memory.wants, disk.memory?.wants).slice(0, 99);
+        brain.memory.threads = unionById(brain.memory.threads, disk.memory?.threads).slice(0, 200);
+      }
+    } catch { /* 合并失败就按自己的写 */ }
+  }
   try {
     // 备份：小档每次写；大档最多 10 分钟一次（不然 5000 万条白占 85TB）。
     // 但绝不能"大档就永远不备份"——单坏恢复全靠它。

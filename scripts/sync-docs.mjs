@@ -33,4 +33,4 @@ s = s.replace(/selfcheck\s+\d+ 项/g, `selfcheck        ${selfcheck} 项`);
 s = s.replace(/## 三、版本线（[^）]*）/g, `## 三、版本线（1.9 → ${pkg.version}）`);
 fs.writeFileSync(p, s);
 
-console.log(`✔ OVERVIEW：v${pkg.version} · selftest ${selftest} · 契约 ${contract} · 路由 ${serve} · 插件 ${plugin} · ${core} core`);
+console.log(`✔ OVERVIEW：v${pkg.version} · selftest ${selftest} · 契约 ${contract} · 边车测试 ${serve} · 插件 ${plugin} · ${core} core`);

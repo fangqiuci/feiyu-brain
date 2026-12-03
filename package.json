@@ -1,6 +1,6 @@
 {
   "name": "feiyu-brain",
-  "version": "2.9.8",
+  "version": "2.9.9",
   "description": "一颗会变的脑子：自己会冒出念头、认软件的类、会试错；而且能离开 DSH 活。",
   "type": "module",
   "license": "MIT",
@@ -47,7 +47,8 @@
     "LICENSE",
     "scripts/",
     "!docs/feiyu-brain-poster.svg",
-    "!scripts/make-poster.mjs"
+    "!scripts/make-poster.mjs",
+    "!scripts/deep-check.mjs"
   ],
   "dsh": {
     "bundle": {

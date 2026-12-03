@@ -1,4 +1,7 @@
+import { createRequire } from 'node:module';
 // 断言测试：跑通 = 内核成立。
+import { saveBrain } from './store.js';
+const require = createRequire(import.meta.url);
 //   node selftest.mjs
 // 退出码 0 全过；非 0 有失败。
 
@@ -24,6 +27,7 @@ import * as extract from './core/extract.js';
 import * as apps from './core/apps.js';
 import * as apol from './core/apology.js';
 import * as retortMod from './core/retort.js';
+import * as sm from './lib/starmap.mjs';
 import { brief, evolve, decay, shed, SHED_THRESHOLD } from './core/persona.js';
 import { styleVector, wakeReply, flowLevel, whimProbability, applyPatience, isOutburst } from './core/derive.js';
 import { attribute, LABELS, intercept } from './core/attribution.js';
@@ -1749,6 +1753,127 @@ t('单独说「星图」不触发，必须带上大肥鱼', () => {
   assert.equal(brain.starmapHeard('星图'), false);
   assert.equal(brain.starmapHeard('大肥鱼星图'), true);
   assert.equal(brain.starmapHeard('超级大肥鱼星图'), true);
+});
+
+
+console.log('\n── 默认鱼 / 星图注入 ──');
+
+t('默认鱼的 id 会被归成 default（不再有空串两本账）', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'def-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  assert.equal(brain.exportBrain('default').id, 'default');
+  assert.equal(brain.ensureBrain('').id, 'default');
+});
+
+t('昵称里带 </script> 也破坏不了星图页面', () => {
+  const id = 'inj_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'inj-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  brain.observe(id, { who: '</script><h1>被注入</h1>', text: '他说了一句话' });
+  const r = brain.starmapOpen(id);
+  const html = fs.readFileSync(r.path, 'utf8');
+  assert.equal(html.includes('</script><h1>'), false, '页面被截断了');
+  assert.equal((html.match(/<script/g) || []).length, 1, '多出 script 标签');
+  assert.equal(fs.readdirSync(path.join(tmp, 'brains')).some((d) => d.startsWith('plan_')), false);
+});
+
+
+console.log('\n── 星图名额（跨进程令牌）──');
+
+t('星图名额令牌只发三次，第 4 次拒绝', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tok-'));
+  const a = sm.takeUseToken(tmp, 'x', 3);
+  const b = sm.takeUseToken(tmp, 'x', 3);
+  const c = sm.takeUseToken(tmp, 'x', 3);
+  const d = sm.takeUseToken(tmp, 'x', 3);
+  assert.deepEqual([a.granted, b.granted, c.granted, d.granted], [true, true, true, false]);
+  assert.equal(c.destroyed, true);
+  assert.equal(d.used, 3);
+  assert.equal(sm.peekUseTokens(tmp, 'x', 3).left, 0);
+});
+
+
+console.log('\n── 脑 id 安全 ──');
+
+t('脑 id 不能带路径分隔符 / .. / Windows 保留名', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'id-'));
+  brain.configure({ dataDir: tmp });
+  for (const bad of ['../evil', 'a/b', '..', 'CON', 'nul.txt']) {
+    let threw = false;
+    try { brain.createBrain({ id: bad, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' }); } catch { threw = true; }
+    assert.equal(threw, true, bad + ' 没被拒绝');
+  }
+  // 数据目录外不能多出东西
+  assert.equal(fs.existsSync(path.join(tmp, '..', 'evil', 'brain.json')), false);
+});
+
+
+console.log('\n── 多进程保存合并 ──');
+
+t('merge 保存不覆盖别人的计划', () => {
+  const id = 'mg_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mg-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  const a = brain.startPlan(id, { goal: '干点活', steps: ['open'] });
+  assert.equal(a.ok, true);
+
+  // 模拟另一个进程：拿到一份"还不知道这个计划"的脑副本，然后保存
+  const stale = brain.exportBrain(id);
+  stale.plans = {};
+  saveBrain(stale, { merge: true });
+
+  brain.forgetCache(id);
+  const list = brain.listPlans(id);
+  const n = list.planIds?.length ?? 0;
+  assert.equal(n, 1, '计划被覆盖了，剩 ' + n);
+});
+
+
+console.log('\n── 快照 / 回滚 ──');
+
+t('快照能回滚（存档后改坏，再退回来）', () => {
+  const id = 'snap_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'snap-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  brain.observe(id, { who: 'p', text: '回滚前的一条' });
+  brain.snapshotBrain(id, 'before');
+  brain.observe(id, { who: 'p', text: '回滚后会被丢掉的一条' });
+  const r = brain.restoreBrain(id, 'before');
+  assert.equal(r.ok, true, JSON.stringify(r));
+  const eps = brain.exportBrain(id).memory.episodes.map((e) => String(e.what ?? ''));
+  assert.equal(eps.includes('回滚后会被丢掉的一条'), false, '回滚没生效');
+});
+
+
+t('三个月后账会淡很多（半衰期真的在算）', () => {
+  const id = 'decay_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'decay-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  brain.observe(id, { who: '阿肥', text: '你就是个废物' });
+  const now = Date.now();
+  const lv0 = brain.grudges(id, now).list[0]?.level ?? 0;
+  const lv90 = brain.grudges(id, now + 90 * 86400000).list[0]?.level ?? lv0;
+  const lv365 = brain.grudges(id, now + 365 * 86400000).list[0]?.level ?? 0;
+  assert.ok(lv0 > 0.4, '初始账 ' + lv0);
+  assert.ok(lv90 < lv0 * 0.5, '90 天没淡一半：' + lv0 + ' → ' + lv90);
+  assert.ok(lv365 < 0.05, '一年后还剩 ' + lv365);
+});
+
+
+console.log('\n── CLI 退出码 ──');
+
+t('未知 CLI 命令非零退出（不再是 0）', () => {
+  const { execFileSync } = require('node:child_process');
+  let status = 0;
+  try {
+    execFileSync(process.execPath, ['cli.mjs', 'nonsense'], { stdio: 'pipe' });
+  } catch (e) { status = e.status; }
+  assert.notEqual(status, 0, '未知命令退出码是 0');
 });
 
 console.log(`\n${'─'.repeat(40)}`);

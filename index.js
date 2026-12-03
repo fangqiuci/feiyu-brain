@@ -53,7 +53,7 @@ function clearStuck(brain) {
   try { if (brain.meta?.stuck) delete brain.meta.stuck; } catch { /* 忽略 */ }
 }
 import { judgeValue, pendJudgment, settleJudgment, pendingJudgments } from './core/value.js';
-import { heardPhrase, buildNodes, renderHtml, isDestroyedGlobal, markDestroyedGlobal } from './lib/starmap.mjs';
+import { heardPhrase, buildNodes, renderHtml, isDestroyedGlobal, markDestroyedGlobal, takeUseToken, peekUseTokens } from './lib/starmap.mjs';
 import { sidebarHtml } from './lib/panel.mjs';
 import { chooseRetort, recordRetortOutcome } from './core/retort.js';
 import { assessSeverity, fileGrievance, noteApology, forgive as forgivePerson, grudgeLevel, grudgeMoodOffset, grudgesOf, questionsOf, answerQuestion, inboxOf, answerInbox } from './core/grievance.js';
@@ -71,7 +71,7 @@ import {
 import {
   ROOT, loadBrain, saveBrain, scheduleSave, flushPending, appendAudit, readAudit, listBrains,
   setDataDir, setRoleDir, dataDir, roleDir, brainDir, dataDirSource, isDataDirInsidePackage,
-  setEpisodeWindow, episodeWindow, readYear, listYears, rotateArchive,
+  setEpisodeWindow, episodeWindow, readYear, listYears, rotateArchive, withLock, assertSafeBrainId,
 } from './store.js';
 
 const DEFAULT_ID = 'default';
@@ -373,18 +373,25 @@ export function birth({ id = DEFAULT_ID, relation = 'parent', address = '', card
 
 /** 取（或按需出生）。 */
 export function ensureBrain(id = DEFAULT_ID) {
-  const _key = String(id ?? DEFAULT_ID);
-  // plan_ 开头的是计划 id，不是脑 id。以前会被当成鱼名建出一条空鱼（brains/plan_xxx）
-  if (_key.startsWith('plan_')) {
-    throw new Error('❌ 「' + _key + '」是计划 id，不是脑 id。脑 id 用 id / brainId，计划 id 用 planId。');
+  // 空串 = 默认鱼（老存档里默认鱼的 id 是 ''），统一成 DEFAULT_ID 再找
+  const key = String(id ?? '').trim() || DEFAULT_ID;
+
+  try { assertSafeBrainId(key); } catch (e) { throw new Error('❌ ' + e.message); }
+
+  // plan_ 开头的是计划 id，不是脑 id。绝不为它建鱼。
+  if (key.startsWith('plan_')) {
+    throw new Error('❌ 「' + key + '」是计划 id，不是脑 id。脑 id 用 id / brainId，计划 id 用 planId。');
   }
-  try { useBrain(id); } catch { /* 切表失败不影响读脑 */ }
-  if (cache.has(id)) return cache.get(id);
-  let brain = loadBrain(id);
-  if (!brain) brain = birth({ id });
+
+  try { useBrain(key); } catch { /* 切表失败不影响读脑 */ }
+  if (cache.has(key)) return cache.get(key);
+  let brain = loadBrain(key);
+  if (!brain) brain = birth({ id: key });
+  // 老存档里默认鱼的 id 可能是空串：补成 key，避免"同一个鱼两本账"
+  if (String(brain.id ?? '') !== key) brain.id = key;
   // 老版本存档要补齐形状，否则升级当天她就没法说话
   brain = normalizeBrain(brain);
-  cache.set(id, brain);
+  cache.set(key, brain);
   return brain;
 }
 
@@ -2890,9 +2897,9 @@ export function startPlan(id = DEFAULT_ID, { goal = '', platform = '', maxSteps 
   clearStuck(b);
   b.plans = b.plans ?? {};
   b.plans[r.plan.id] = r.plan;
-  saveBrain(b);
+  saveBrain(b, { merge: true });
   const first = stepPlan(r.plan, {});
-  return { ok: true, planId: r.plan.id, text: r.text + '\n' + first.text, step: first.step ?? null, needsApproval: Boolean(first.needsApproval) };
+  return { ok: true, planId: r.plan.id, text: r.text + '\n' + first.text, step: first.step ?? null };
 }
 
 export function nextPlan(id = DEFAULT_ID, planId = '', { ok = true, result = '' } = {}) {
@@ -2906,7 +2913,7 @@ export function nextPlan(id = DEFAULT_ID, planId = '', { ok = true, result = '' 
     delete b.plans[planId];
   }
   saveBrain(b);
-  return { ok: true, text: r.text, done: Boolean(r.done), step: r.step ?? null, needsApproval: Boolean(r.needsApproval) };
+  return { ok: true, text: r.text, done: Boolean(r.done), step: r.step ?? null };
 }
 
 export function finishPlanFor(id = DEFAULT_ID, planId = '', { outcome = '' } = {}) {
@@ -3113,17 +3120,22 @@ export function moodBaseline(id = DEFAULT_ID) {
  * @returns {{used:number, left:number, destroyed:boolean}}
  */
 export function starMapUse(id = DEFAULT_ID, { max = 3, peek = false } = {}) {
+  ensureBrain(id); // 保证鱼存在（但计次不靠它）
+
+  if (peek) {
+    const v = peekUseTokens(dataDir(), id, max);
+    return { used: v.used, left: v.left, destroyed: v.destroyed };
+  }
+
+  // 名额用"独占创建令牌文件"抢：6 个进程同时开也只会有 max 个成功
+  const v = takeUseToken(dataDir(), id, max);
   const brain = ensureBrain(id);
   brain.meta = brain.meta ?? {};
-  const st = brain.meta.starMap = brain.meta.starMap ?? { used: 0, destroyed: false };
-  if (!peek) {
-    st.used = Math.min(max, Number(st.used ?? 0) + 1);
-    if (st.used >= max) st.destroyed = true;
-    saveBrain(brain);
-  }
-  return { used: Number(st.used ?? 0), left: Math.max(0, max - Number(st.used ?? 0)), destroyed: st.destroyed === true };
+  brain.meta.starMap = { ...(brain.meta.starMap ?? {}), used: v.used, destroyed: v.destroyed };
+  saveBrain(brain);
+  if (v.destroyed) markDestroyedGlobal(dataDir(), { brainId: id, reason: 'exhausted' });
+  return { used: v.used, left: v.left, destroyed: v.destroyed, granted: v.granted };
 }
-
 
 /**
  * A：决定完就干。
@@ -3172,9 +3184,9 @@ export function actOnThought(id = DEFAULT_ID, { dim = '', maxSteps = 6, force = 
 
 
 /** 她记着谁的账（按当前衰减后） */
-export function grudges(id = DEFAULT_ID) {
+export function grudges(id = DEFAULT_ID, now = Date.now()) {
   const b = ensureBrain(id);
-  const list = grudgesOf(b);
+  const list = grudgesOf(b, now);
   return { ok: true, list, text: list.length
     ? list.map((x) => `${x.who}：${x.level.toFixed(2)}${x.forgiven ? '（已和解，还在淡）' : ''}｜${x.what}`).join('\n')
     : '没记谁的账。' };
@@ -3296,6 +3308,11 @@ export function starmapOpen(id = DEFAULT_ID, { preview = false, max = 3 } = {}) 
   }
 
   const gate = preview ? pre : starMapUse(id, { max });
+  // 没抢到名额（并发时第 4 个开始）：拒绝，别再生成一张图
+  if (!preview && gate.granted === false) {
+    markDestroyedGlobal(dataDir(), { brainId: id, reason: 'exhausted' });
+    return { ok: false, code: 'E_STARMAP_DESTROYED', used: gate.used, left: 0, destroyed: true, text: '三次用完了，星图不会再开了。' };
+  }
   const b = exportBrain(id);
   const nodes = buildNodes(b);
   const out = path.join(dataDir(), 'starmap', `star-map-${id}.html`);

@@ -535,6 +535,7 @@ async function run() {
 
     default:
       line('用法：npx feiyu [status|brief|observe|settle|audit|spread|body|rebirth|snapshot|restore|snapshots|lint|import|migrate|verify|diary|doctor|serve|vocab|say|mouth|trait]');
+      process.exitCode = 1;
   }
 }
 

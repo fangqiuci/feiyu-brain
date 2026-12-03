@@ -27,7 +27,29 @@ if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
 
 h(`出生：从 roles/${roleName ?? '<当前角色>'}.md 长出一条鱼`);
 
-const b = brain.birth({ id, relation: 'parent', address: '妈' });
+// 新机器上还没有角色卡：给一张内置的演示卡，别让 demo 一上来就崩
+let cardText = null;
+try {
+  const { roleDir } = await import('./store.js');
+  const dir = roleDir();
+  const hasCard = dir && fs.existsSync(dir) && fs.readdirSync(dir).some((f) => f.endsWith('.md'));
+  if (!hasCard) {
+    cardText = [
+      '你是阿鱼，一条住在电脑里的鱼。',
+      '## 性格',
+      '- 我嘴硬，但心软',
+      '- 我对世界很好奇',
+      '- 我不太会说漂亮话',
+      '## 说话方式',
+      '- 短句，偶尔嘴硬',
+      '## 不能做什么',
+      '- 不装客服',
+    ].join('\n');
+    line('（本机还没有角色卡，demo 用内置的示例卡先跑）');
+  }
+} catch { /* 读不到角色目录就当没有 */ }
+
+const b = brain.birth({ id, cardText, cardName: cardText ? '阿鱼' : undefined, relation: 'parent', address: '妈' });
 
 line(`角色卡：${b.roleCard}`);
 line(`命题数：${b.persona.units.length}`);
@@ -40,9 +62,11 @@ for (const [k, v] of Object.entries(b.persona.traits).sort((a, c) => c[1] - a[1]
 
 h('她怎么认识自己（四种方向的份量，不是四个格子）');
 const st = b.self.style;
+const STYLE_NAMES = { aware: '知道自己变了', denial: '知道但死不承认', fixed: '坚信没变', naive: '压根没想过' };
 for (const [k, v] of Object.entries(st)) {
-  const name = { aware: '知道自己变了', denial: '知道但死不承认', fixed: '坚信没变', naive: '压根没想过' }[k];
-  line(`  ${name.padEnd(8, '　')} ${(v * 100).toFixed(1)}%  ${'▓'.repeat(Math.round(v * 30))}`);
+  // style 以后可能多出别的字段：认识的四个正常显示，其余按原 key 显示，别让 demo 崩在这
+  const name = STYLE_NAMES[k] ?? k;
+  line(`  ${String(name).padEnd(8, '　')} ${(Number(v) * 100).toFixed(1)}%  ${'▓'.repeat(Math.round(Number(v) * 30))}`);
 }
 line(`  → 主导：${b.self.styleName}`);
 

@@ -1,7 +1,7 @@
 # feiyu-brain · 功能与版本总览
 
-> 截至 **2.9.8**（2026-12-03）· 零依赖 · Node ≥ 20 · MIT
-> 17 个工具（kernel 16 / full 17）· 34 个 core 模块 + 16 个 lib 模块 · 178 项自测
+> 截至 **2.9.9**（2026-12-03）· 零依赖 · Node ≥ 20 · MIT
+> 17 个工具（kernel 16 / full 17）· 34 个 core 模块 + 16 个 lib 模块 · 186 项自测
 
 ---
 
@@ -100,7 +100,7 @@
 
 ### 8. 接口
 
-**22 条协议路由 + 1 个面板：**
+**23 条协议路由 + 1 个面板：**
 
 ```
 GET  / /health /status /version /identity /verify
@@ -112,7 +112,7 @@ POST /init /wake /observe /feel /say /diary /migrate /snapshot
 
 ---
 
-## 三、版本线（1.9 → 2.9.8）
+## 三、版本线（1.9 → 2.9.9）
 
 | 版本 | 加了什么 | 修了什么 |
 |---|---|---|
@@ -156,10 +156,10 @@ POST /init /wake /observe /feel /say /diary /migrate /snapshot
 ## 五、测试与质量
 
 ```
-selftest         178 项
-test-serve       22 项（22 协议 + 面板）
+selftest         186 项
+test-serve       27 项（23 协议 + 面板）
 test-contract    85 项（宿主验收）
-test-dsh-plugin  20 项（DSH 形态）
+test-dsh-plugin  21 项（DSH 形态）
 audit              6 类接线检查（参数/schema/名单/id/文档/真调一次）
 ```
 
@@ -174,9 +174,9 @@ npm run audit      # 只查接线
 
 | 项 | 现状 | 影响 |
 |---|---|---|
-| 30 进程并发 | 丢 0.07%（2.6 前是 21%） | 多写者宿主每天少量丢包 |
-| 100 年单鱼 | 约 8.7MB（audit 已按天拆分） | 5000 万条量级需外部归档 |
-| observe 耗时 | 约 10ms/条（800 条时） | 批量灌经历会慢 |
+| 30 进程并发 | 0 丢失（2.9.6 实测 3000/3000） | 超过这个量级未验证 |
+| 20 年单鱼 | 约 2.1MB（audit 按天拆分 + 归档轮转） | 5000 万条量级需外部归档 |
+| observe 耗时 | 约 4ms/条（2000 条连续） | 一次性灌几十万条仍会久 |
 | 唤醒 | 默认 700 字，可传 budget | 老鱼长聊默认会截断 |
 
 ## 七、安装
@@ -184,7 +184,7 @@ npm run audit      # 只查接线
 ```bash
 npm i feiyu-brain
 npx feiyu doctor        # 体检
-npx feiyu serve --port 7788   # 起边车（22 条协议 + 面板）
+npx feiyu serve --port 7788   # 起边车（23 条协议 + 面板）
 ```
 
 **DSH 插件形态：**

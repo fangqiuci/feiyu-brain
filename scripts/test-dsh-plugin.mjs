@@ -84,7 +84,15 @@ await ta('plan id 塞进 id 也不该崩（以前会报"找不到角色卡"）',
   // 故意把 planId 当成 id 传（宿主的常见误用）
   const nx = await r({ id: st.planId, action: 'next', ok: true });
   if (/角色卡/.test(String(nx.text))) throw new Error('又报找不到角色卡了');
-  if (!nx.ok) throw new Error('把 planId 塞进 id 后没走到计划：' + String(nx.text).slice(0, 60));
+  if (nx.ok) throw new Error('传错字段竟然成功了');
+  if (!/计划 id/.test(String(nx.text))) throw new Error('提示不清楚：' + String(nx.text).slice(0, 60));
+});
+
+await ta('不带 id 时用配置里的 brainId（不是 default）', async () => {
+  const st = tools.find((x) => x.name === 'feiyu_status');
+  const out = await st.execute({});
+  const text = String(out.text ?? '');
+  if (!text.includes('dsh')) throw new Error('用错了鱼：' + text.slice(0, 40));
 });
 
 t('每个工具都有 description 和 parameters', () => {

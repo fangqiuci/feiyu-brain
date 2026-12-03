@@ -36,6 +36,14 @@ function sha256(file) {
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
+// 打包前先过 audit：红的包不许发出去
+try {
+  execFileSync(process.execPath, [path.join(HERE, 'scripts', 'audit.mjs')], { stdio: 'inherit' });
+} catch {
+  console.error('✘ audit 没过，停止打包');
+  process.exit(1);
+}
+
 // 打包前先把 OVERVIEW 的版本/测试数跟实际对齐
 try {
   execFileSync(process.execPath, [path.join(HERE, 'scripts', 'sync-docs.mjs')], { stdio: 'inherit' });

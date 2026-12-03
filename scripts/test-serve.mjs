@@ -1,4 +1,4 @@
-// 边车 23 条路由，每条至少打一次。
+// 边车 24 条路由，每条至少打一次。
 //
 //   node scripts/test-serve.mjs
 
@@ -80,12 +80,47 @@ await t('GET /stuck', async () => {
   if (r.status >= 500) throw new Error('5xx');
   if (!('stuck' in (r.body || {}))) throw new Error('没有 stuck 字段');
 });
+await t('POST /starmap（status / open）', async () => {
+  const st = await post('/starmap', { id: 'default', action: 'status' });
+  if (!st.body || st.body.ok !== true) throw new Error('status 失败');
+  const op = await post('/starmap', { id: 'default', action: 'open', preview: true });
+  if (!op.body || op.body.ok !== true || !op.body.path) throw new Error('open 失败：' + JSON.stringify(op.body).slice(0, 80));
+});
+await t('GET / 是面板 HTML（不是一串 JSON）', async () => {
+  const r = await get('/');
+  if (r.status !== 200) throw new Error('状态 ' + r.status);
+  if (!/text\/html/.test(String(r.ct ?? ''))) throw new Error('content-type: ' + r.ct);
+  if (!String(r.body ?? '').startsWith('<!doctype html')) throw new Error('不是 HTML：' + String(r.body).slice(0, 30));
+});
+await t('边车带 token 时：无 token 401', async () => {
+  const s2 = await serve(brain, { port: 0, host: '127.0.0.1', token: 'secret', id: 'default' });
+  const no = await fetch(s2.url + '/status');
+  const bad2 = await fetch(s2.url + '/status', { headers: { 'x-feiyu-token': 'wrong' } });
+  const good = await fetch(s2.url + '/status', { headers: { 'x-feiyu-token': 'secret' } });
+  await s2.close();
+  if (no.status !== 401) throw new Error('无 token 放行：' + no.status);
+  if (bad2.status !== 401) throw new Error('错 token 放行：' + bad2.status);
+  if (good.status !== 200) throw new Error('对 token 也不放行：' + good.status);
+});
+await t('超大请求体返回 413，且服务还活着', async () => {
+  const r = await fetch(base + '/observe', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'x'.repeat(2 * 1024 * 1024) }) });
+  if (r.status !== 413) throw new Error('状态 ' + r.status);
+  const h = await fetch(base + '/health');
+  if (!h.ok) throw new Error('413 之后服务死了');
+});
 await t('POST /trial', async () => { const r = await post('/trial', { id: 'default', kind: 'video', app: 'douyin', ok: true }); if (!r.body?.ok) throw new Error('失败'); });
 await t('POST /intent', async () => { const r = await post('/intent', { id: 'default', who: '阿肥', text: '在吗' }); if (!r.body || typeof r.body !== 'object') throw new Error('空'); });
 await t('POST /plan start（用宿主 steps）', async () => {
   const r = await post('/plan', { id: 'default', action: 'start', goal: '刷会儿抖音' });
   if (!r.body?.ok) throw new Error('失败：' + JSON.stringify(r.body).slice(0, 120));
   if (!/3 步/.test(String(r.body.text))) throw new Error('没用宿主 steps：' + r.body.text);
+});
+await t('边车直接给 steps（不依赖能力表）', async () => {
+  const r = await post('/plan', { id: 'default', action: 'start', goal: '干点活', steps: ['open', 'scroll'] });
+  if (!r.body?.ok) throw new Error('失败：' + JSON.stringify(r.body).slice(0, 90));
+  if (!/2 步/.test(String(r.body.text))) throw new Error('没按 steps 拆：' + r.body.text);
+  const j = await post('/plan', { id: 'default', action: 'start', goal: '再来一次', steps: '["open"]' });
+  if (!j.body?.ok) throw new Error('JSON 字符串 steps 不认');
 });
 await t('POST /plan next', async () => {
   const st = await post('/plan', { id: 'default', action: 'start', goal: '刷会儿抖音' });
@@ -102,5 +137,5 @@ s.close?.();
 console.log(`\n${'─'.repeat(40)}`);
 console.log(`通过 ${pass} 项，失败 ${fails.length} 项`);
 if (fails.length) { fails.forEach((f) => console.log('  ✘ ' + f)); process.exit(1); }
-console.log('边车 23 条路由可用 ✔（22 协议 + 面板）');
+console.log('边车 24 条路由可用 ✔（23 协议 + 面板）');
 process.exit(0);

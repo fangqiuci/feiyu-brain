@@ -43,7 +43,7 @@ for (const raw of src.split('tool({').slice(1)) {
   for (const u of used) if (!props.includes(u)) problems.push(`${name}: 读 args.${u} 但参数里没有`);
   /* ② 声明了没读 */
   // id 统一走 idOf(args)，不算没读
-  for (const p of props) if (p !== 'id' && !used.includes(p)) problems.push(`${name}: 声明了 ${p} 但从没读过`);
+  for (const p of props) if (!['id', 'brainId'].includes(p) && !used.includes(p)) problems.push(`${name}: 声明了 ${p} 但从没读过`);
   /* ⑥ additionalProperties */
   if (!raw.includes('additionalProperties: false')) problems.push(`${name}: 没有 additionalProperties:false`);
 }
