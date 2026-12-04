@@ -82,7 +82,7 @@ import {
   ROOT, loadBrain, saveBrain, scheduleSave, flushPending, appendAudit, readAudit, listBrains,
   setDataDir, setRoleDir, dataDir, roleDir, brainDir, dataDirSource, isDataDirInsidePackage,
   setEpisodeWindow, episodeWindow, readYear, listYears, rotateArchive, withLock, assertSafeBrainId,
-  cardHash, readThinkingFile, writeThinkingFile,
+  cardHash, readThinkingFile, writeThinkingFile, thinkingFile,
 } from './store.js';
 
 const DEFAULT_ID = 'default';
@@ -2567,6 +2567,10 @@ function normalizeBrain(brain) {
   // 思维库双写：thinking.json 与镜像按 id 合并（多进程/崩溃后不丢经验），坏档退回镜像
   try {
     const ft = readThinkingFile(brain.id);
+    if (!ft && (brain.thinking.experiences ?? []).length) {
+      // 主档缺失或损坏、又没有可用备份：用脑内镜像补回去
+      try { writeThinkingFile(brain.id, brain.thinking, { merge: true }); } catch { /* 补不回不影响读 */ }
+    }
     if (ft && ft.v === 1) {
       const ftCount = (ft.experiences ?? []).length;
       brain.thinking = mergeThinking(brain.thinking, ft);

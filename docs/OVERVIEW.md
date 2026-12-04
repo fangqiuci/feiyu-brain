@@ -1,6 +1,6 @@
 # feiyu-brain · 功能与版本总览
 
-> 截至 **3.0.0**（2026-12-04）· 零依赖 · Node ≥ 20 · MIT
+> 截至 **3.0.1**（2026-12-04）· 零依赖 · Node ≥ 20 · MIT
 > 21 个工具（kernel 20 / full 21）· 37 个 core 模块 + 18 个 lib 模块 · 194 项自测
 
 ---
@@ -113,7 +113,7 @@ POST /init /wake /observe /feel /say /diary /migrate /snapshot
 
 ---
 
-## 三、版本线（1.9 → 3.0.0）
+## 三、版本线（1.9 → 3.0.1）
 
 | 版本 | 加了什么 | 修了什么 |
 |---|---|---|
@@ -158,11 +158,12 @@ POST /init /wake /observe /feel /say /diary /migrate /snapshot
 
 ```
 selftest         194 项
-test-serve       30 项（28 协议 + 面板）
+test-serve       30 项（29 协议 + 面板）
 test-contract    85 项（宿主验收）
-test-dsh-plugin  28 项（DSH 形态）
+test-dsh-plugin  29 项（DSH 形态）
 test-llm         13 项（六家模型 + 边车）
-test-thinking-deep 22 项（思维边界/并发）
+test-thinking-deep 32 项（思维边界/并发）
+test-newfeatures 18 项（主动/交互/分支/并发）
 audit              6 类接线检查（参数/schema/名单/id/文档/真调一次）
 ```
 

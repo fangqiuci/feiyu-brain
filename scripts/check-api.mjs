@@ -34,7 +34,8 @@ if (problems.length) {
 }
 
 if (process.argv.includes('--write')) {
-  const lines = ['# API 边界（3.0.0）', '', '> 由 `node scripts/check-api.mjs --write` 生成，不要手改。', '', `共 ${all.length} 个导出。`, ''];
+  const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+  const lines = ['# API 边界（' + pkg.version + '）', '', '> 由 `node scripts/check-api.mjs --write` 生成，不要手改。', '', `共 ${all.length} 个导出。`, ''];
   for (const [group, names] of Object.entries(GROUPS)) {
     lines.push('## ' + group + '（' + names.length + '）', '', GROUP_DESCRIPTIONS[group] ?? '', '', '```');
     lines.push(...names.map((n) => 'api.' + group + '.' + n));

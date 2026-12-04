@@ -136,6 +136,7 @@ export function learnTurn(brain, { draft = '', final = '', scene = '', who = '',
   const f = String(final ?? '').trim();
 
   const features = buildFeatures(brain, { who, scene, feedback, draft: d, final: f });
+  if (features.followUp) m.followUps = Number(m.followUps ?? 0) + 1;
   m.lastTurn = { scene: String(scene || d).slice(0, 80), at: Date.now() };
 
   if (!f) {
@@ -247,10 +248,12 @@ export function retrieveThinking(brain, cue = '', k = 3) {
   const principles = t.principles
     .filter((p) => p.status === 'active')
     .map((p) => {
-      const s1 = (p.scope ?? []).filter((g) => bigrams(cueText).has(g)).length * 0.3;
-      return { kind: 'principle', p, score: s1 + Number(p.confidence ?? 0.5) * 1.2 };
+      const hits = (p.scope ?? []).filter((g) => bigrams(cueText).has(g)).length;
+      if (!hits) return null; // 情境没命中，不硬塞
+      return { kind: 'principle', p, score: Number(p.confidence ?? 0.5) * 0.8 + hits * 0.3 };
     })
-    .filter((x) => x.score > 0.5)
+    .filter(Boolean)
+    .filter((x) => x.score >= 0.6)
     .sort((a, b) => b.score - a.score)
     .slice(0, Math.min(2, k));
   if (principles.length) {
@@ -285,14 +288,17 @@ export function thinkingSection(brain, cue = '', { framing = false } = {}) {
     lines.push(`【换模型了】现在是 ${t.profile.model}，之前的思维经验要重新验一遍。`);
   }
   let hits = retrieveThinking(brain, cue, 3);
-  if (!hits.length) {
+  // 有明确情境却完全没命中：不硬塞经验/原则。
+  // 只有"没有情境"（空 cue）才给默认经验。
+  if (!hits.length && !String(cue ?? '').trim()) {
     hits = t.experiences
       .filter((e) => e.status === 'active')
       .sort((a, b) => Number(b.confidence ?? 0) - Number(a.confidence ?? 0))
       .slice(0, 2);
   }
   if (hits.length) {
-    t.metrics.reuse = Number(t.metrics.reuse ?? 0) + hits.length;
+    // 复用率的分母是轮次，不是条数
+    t.metrics.reuse = Number(t.metrics.reuse ?? 0) + 1;
     lines.push('【她的思维】');
     if (framing) {
       lines.push('（模型能力和她的思维各占一半，1:1，同级。这不是发出去之后再检查的规则，而是你此刻思考的一部分：先带着它和对方这句话一起想，再说想完的那句。）');
@@ -479,14 +485,14 @@ export function migrateSubmit(brain, { model = '', answers = [], verdicts = [], 
     if (!e) { unknownIds += 1; continue; }
     const ans = String(a?.answer ?? '').trim();
     if (!ans) { invalidAnswers += 1; continue; }
+    const verdict = vmap.get(e.id) ?? '';
+    // 先验判罚：非法 verdict 不能被"重复提交"吞掉
+    if (verdict && !VERDICTS.has(verdict)) { invalidVerdicts += 1; continue; }
     // 重复提交：已退役的不再算；同模型同判罚不重复计数
     if (e.status === 'retired') { skipped += 1; continue; }
-    if (e.lastVerdict && e.lastVerdict.model === String(model ?? '') && e.lastVerdict.verdict === vmap.get(e.id)) { skipped += 1; continue; }
+    if (e.lastVerdict && e.lastVerdict.model === String(model ?? '') && e.lastVerdict.verdict === verdict) { skipped += 1; continue; }
     const redundant = sim(ans, e.move) >= 0.6 || sim(ans, e.evidence?.[0]?.final ?? '') >= 0.7;
-    const verdict = vmap.get(e.id) ?? '';
     const sig = smap.get(e.id) ?? null;
-
-    if (verdict && !VERDICTS.has(verdict)) invalidVerdicts += 1;
     if (VERDICTS.has(verdict)) {
       t.metrics.judged += 1;
       e.lastVerdict = { verdict, model: String(model ?? ''), at: Date.now() };
@@ -681,7 +687,7 @@ export function thinkingMetrics(brain) {
     principles,
     assets: active + principles * 2,
     coverage,
-    reuseRate: m.turns ? Number((m.reuse / m.turns).toFixed(3)) : 0,
+    reuseRate: m.turns ? Number(Math.min(1, m.reuse / m.turns).toFixed(3)) : 0,
     editRate: m.turns ? Number((m.edits / m.turns).toFixed(3)) : 0,
     degraded: m.turns >= 10 && coverage < 0.5,
   };

@@ -95,6 +95,62 @@ t('没判据：unjudged、不退役、不清 stale', () => {
   eq(brain.thinkingOf('f').profile.stale, true, 'stale 被误清');
 });
 
+t('非法 verdict 不能被重复提交吞掉', () => {
+  fresh('iv');
+  learn('iv', '甲说累'); learn('iv', '乙说累');
+  const plan = brain.migrateFor('iv', { action: 'plan' });
+  const r = brain.migrateFor('iv', {
+    action: 'submit', model: 'V5',
+    answers: plan.cases.map((c) => ({ id: c.id, answer: c.herMove })),
+    verdicts: plan.cases.map((c) => ({ id: c.id, verdict: 'bogus' })),
+  });
+  ok(r.invalidVerdicts >= 2, '非法 verdict 没计数：' + r.invalidVerdicts);
+  eq(r.retire, 0);
+  eq(r.skipped, 0, '非法 verdict 被当成重复提交跳过了');
+});
+
+t('无关情境不塞经验，只有空 cue 才兜底', () => {
+  fresh('ctx');
+  learn('ctx', '猫猫今天好可爱');
+  const miss = brain.wakeLine('ctx', { who: 'p', text: '今天天气不错' });
+  ok(!miss.includes('说完就停'), '无关情境还塞经验');
+  const empty = brain.wakeLine('ctx', { who: 'p', text: '' });
+  ok(empty.includes('说完就停'), '空 cue 没给默认经验');
+});
+
+t('原则只在情境命中时注入（不再无条件塞）', () => {
+  const tmp = fresh('scope');
+  const b = brain.exportBrain('scope');
+  b.thinking.experiences = [];
+  b.thinking.principles = [{
+    id: 'pr_cat', rule: '看到猫要停下来', scope: ['猫', '猫猫'], confidence: 0.8,
+    evidence: [], count: 3, status: 'active', at: Date.now(),
+  }];
+  brain.importBrain(b);
+  brain.forgetCache('scope');
+  const miss = brain.wakeLine('scope', { who: 'p', text: '今天天气不错' });
+  ok(!miss.includes('看到猫要停下来'), '没命中 scope 也塞原则');
+  const hit = brain.wakeLine('scope', { who: 'p', text: '猫猫好可爱' });
+  ok(hit.includes('看到猫要停下来'), '命中了 scope 却没给原则');
+});
+
+t('复用率按轮计，不会超过 100%', () => {
+  fresh('reuse2');
+  for (const s of ['甲说累', '乙说累', '丙说累']) {
+    brain.learnTurn('reuse2', { draft: '总之早点睡，希望能帮到你。', final: '谁惹的？', scene: s, model: 'V4' });
+    brain.wakeLine('reuse2', { who: 'p', text: s });
+  }
+  const m = brain.thinkingOf('reuse2').metrics;
+  ok(m.reuse <= m.turns, '复用超过轮次：' + m.reuse + '/' + m.turns);
+  ok(m.reuseRate <= 1, '复用率 > 1：' + m.reuseRate);
+});
+
+t('followUp 信号会计入追问率', () => {
+  fresh('fu');
+  brain.learnTurn('fu', { draft: '总之早点睡。', final: '谁惹的？', scene: '甲说累', feedback: { signal: 'followUp' } });
+  ok(brain.thinkingOf('fu').metrics.followUps >= 1, 'followUps 没加');
+});
+
 t('非法 verdict / 未知 id 不崩、不误退役', () => {
   fresh('g');
   learn('g', '甲说累');
@@ -241,7 +297,7 @@ console.log('\n── 判断与模型同级 ──');
 t('wakeParts：身份块里没有思维，判断单独一块', () => {
   fresh('peer');
   learn('peer', '甲说累'); learn('peer', '乙说累'); learn('peer', '丙说累');
-  const p = brain.wakeParts('peer', { who: 'p', text: '今天累死了' });
+  const p = brain.wakeParts('peer', { who: 'p', text: '甲说累' });
   ok(!p.identity.includes('【她的思维】'), '身份块里混进了思维');
   ok(p.thinking.includes('【她的思维】'), '思考块没给');
   ok(p.thinking.includes('思考的一部分'), '思考块没有作为思考注入');
@@ -278,7 +334,7 @@ t('thinkFor 复用计数会涨', () => {
   fresh('p');
   learn('p', '甲说累');
   const before = brain.thinkingOf('p').metrics.reuse;
-  brain.thinkFor('p', '今天累死了');
+  brain.thinkFor('p', '甲说累');
   ok(brain.thinkingOf('p').metrics.reuse > before, '复用没涨');
 });
 

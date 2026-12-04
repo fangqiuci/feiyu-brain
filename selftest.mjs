@@ -1893,7 +1893,7 @@ t('同类经验压成原则，唤醒优先给原则', () => {
   const th = brain.thinkingOf(id);
   assert.equal(th.metrics.principles, 1, '没压成原则');
   assert.ok(th.metrics.assets >= 5, '思维资产不对：' + th.metrics.assets);
-  const w = brain.wakeLine(id, { who: 'p', text: '今天累死了' });
+  const w = brain.wakeLine(id, { who: 'p', text: '老爹说累' });
   assert.ok(w.includes('说完就停'), '唤醒里没有原则');
 });
 

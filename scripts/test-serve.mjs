@@ -96,7 +96,7 @@ await t('POST /think /learn /migrate（思维层）', async () => {
   if (!l.body?.ok || l.body.saved !== true) throw new Error('learn 没记下经验：' + JSON.stringify(l.body).slice(0, 100));
   const c = await post('/learn', { id: 'default', term: '光合作用', definition: '植物用光把二氧化碳和水变成养分', why: '解释植物为什么需要光' });
   if (!c.body?.ok || c.body?.concept?.term !== '光合作用') throw new Error('概念没记住：' + JSON.stringify(c.body).slice(0, 100));
-  const w = await post('/wake', { id: 'default', who: '老爹', text: '今天累死了', model: 'V4.1' });
+  const w = await post('/wake', { id: 'default', who: '老爹', text: '老爹说累', model: 'V4.1' });
   if (!String(w.body?.text ?? '').includes('【她的思维】')) throw new Error('唤醒里没有思维段');
   const plan = await post('/think/migrate', { id: 'default', action: 'plan' });
   if (!Array.isArray(plan.body?.cases)) throw new Error('迁移 plan 失败');

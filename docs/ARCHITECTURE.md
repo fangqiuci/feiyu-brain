@@ -1,6 +1,6 @@
 # feiyu-brain 架构与维护地图
 
-> 3.0.0 · 给自己复习用。先看结构，再看数据流，最后看测试和发版。
+> 3.0.1 · 给自己复习用。先看结构，再看数据流，最后看测试和发版。
 
 ## 一、一句话定位
 
@@ -286,7 +286,7 @@ node scripts/release.mjs
 产物：
 
 ```
-dist/feiyu-brain-3.0.0.tgz
+dist/feiyu-brain-3.0.1.tgz
 dist/astrbot_plugin_feiyu_brain.zip
 dist/dafeiyu-feiyu-brain-A.zip
 ```

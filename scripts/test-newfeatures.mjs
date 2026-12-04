@@ -132,6 +132,28 @@ t('thinking.json 主档坏了用 .bak 并写回', () => {
   ok(JSON.parse(fs.readFileSync(f, 'utf8')).v === 1, '主档没写回');
 });
 
+t('thinking.json 被删也能从镜像补回', () => {
+  const tmp = fresh('tmissing');
+  brain.learnTurn('tmissing', { draft: '总之早点睡，希望能帮到你。', final: '谁惹的？', scene: '甲说累' });
+  const f = path.join(tmp, 'brains', 'tmissing', 'thinking.json');
+  fs.rmSync(f, { force: true });
+  fs.rmSync(f + '.bak', { force: true });
+  brain.forgetCache('tmissing');
+  ok(brain.thinkingOf('tmissing').metrics.active >= 1, '删档后镜像没恢复');
+  ok(fs.existsSync(f), '删档后没补回 thinking.json');
+});
+
+t('thinking.json 坏了且无备份：用镜像回写', () => {
+  const tmp = fresh('tnobak');
+  brain.learnTurn('tnobak', { draft: '总之早点睡，希望能帮到你。', final: '谁惹的？', scene: '甲说累' });
+  const f = path.join(tmp, 'brains', 'tnobak', 'thinking.json');
+  fs.rmSync(f + '.bak', { force: true });
+  fs.writeFileSync(f, '{坏', 'utf8');
+  brain.forgetCache('tnobak');
+  ok(brain.thinkingOf('tnobak').metrics.active >= 1, '镜像没恢复');
+  ok(JSON.parse(fs.readFileSync(f, 'utf8')).v === 1, '无备份时没回写');
+});
+
 t('主档多出的经验会同步进 thinking.json', () => {
   const tmp = fresh('tsync');
   brain.learnTurn('tsync', { draft: '总之早点睡，希望能帮到你。', final: '谁惹的？', scene: '甲说累' });
@@ -170,7 +192,7 @@ t('身份块里没有思维，思考块单独给', () => {
   for (const s of ['甲说累', '乙说累', '丙说累']) {
     brain.learnTurn('pp', { draft: '总之早点睡，希望能帮到你。', final: '谁惹的？', scene: s });
   }
-  const p = brain.wakeParts('pp', { who: '老爹', text: '今天累死了' });
+  const p = brain.wakeParts('pp', { who: '老爹', text: '甲说累' });
   ok(!p.identity.includes('【她的思维】'), '身份块混进思维');
   ok(p.thinking.includes('思考的一部分'), '没写成思考的一部分');
   ok(p.thinking.includes('1:1'), '没写 1:1');

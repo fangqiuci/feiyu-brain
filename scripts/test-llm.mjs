@@ -42,7 +42,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'llm-'));
 brain.configure({ dataDir: tmp });
 brain.createBrain({ id: 'x', dataDir: tmp, cardText: '你是阿鱼。\n- 我嘴硬', cardName: '阿鱼' });
 // 先长一条经验，验证它会进 system
-brain.learnTurn('x', { draft: '总之早点睡，希望能帮到你。', final: '谁惹的？', scene: '老爹说累', model: 'V4.1' });
+brain.learnTurn('x', { draft: '总之早点睡，希望能帮到你。', final: '谁惹的？', scene: '今天累死了', model: 'V4.1' });
 
 console.log('\n── 适配器 ──');
 
@@ -101,7 +101,7 @@ await t('final 不同会触发学习', async () => {
 
 await t('宿主只给原文不建议学时，不假装学习', async () => {
   const r = await chat('x', { who: '老爹', text: '在吗', provider: 'openai', model: 'gpt-4o', baseUrl: base + '/openai/v1' });
-  if (r.learned !== null) throw new Error('不该有学习状态：' + r.learned);
+  if (r.learned !== 'skipped_no_final') throw new Error('应明确说没终稿：' + r.learned);
 });
 
 await t('anshun 默认指向本地 8200/v1', async () => {

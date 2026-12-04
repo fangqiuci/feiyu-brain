@@ -322,4 +322,9 @@ await ta('feiyu_learn 能教概念（不只草稿/终稿）', async () => {
   if (r.status !== 'concept' || !r.ok) throw new Error('没记住概念：' + JSON.stringify(r).slice(0, 100));
 });
 
+if (fails.length) {
+  console.log(`\n✘ ${fails.length} 项失败：`);
+  for (const f of fails) console.log('  · ' + f);
+  process.exit(1);
+}
 console.log(`✔ DSH 插件形态可用（${pass}/${pass}）`);

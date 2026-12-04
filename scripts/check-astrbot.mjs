@@ -22,6 +22,7 @@ if (!problems.length) ok.push('metadata 字段齐');
 /* ② Python 语法 */
 try {
   execFileSync(PY, ['-m', 'py_compile', path.join(SRC, 'main.py')], { stdio: 'pipe' });
+  fs.rmSync(path.join(SRC, '__pycache__'), { recursive: true, force: true });
   ok.push('main.py 语法通过');
 } catch (e) {
   problems.push('main.py 语法失败：' + String(e.stderr ?? e.message).slice(0, 160));
