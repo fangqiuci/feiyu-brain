@@ -1,3 +1,4 @@
+import { mergeThinking } from './core/thinking.js';
 import { gzipSync, gunzipSync } from 'node:zlib';
 // 落盘：<dataDir>/brains/<id>/ 下的一组 JSON。
 //
@@ -97,6 +98,81 @@ export function assertSafeBrainId(id) {
 
 export function brainDir(id) {
   return path.join(brainsDir(), assertSafeBrainId(id));
+}
+
+/** 人设卡指纹：卡变了，冷启动的两难才重生成 */
+export function cardHash(text) {
+  let h = 5381;
+  const s = String(text ?? '');
+  for (let i = 0; i < s.length; i += 1) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+  return h.toString(16);
+}
+
+export function thinkingFile(id) {
+  return path.join(brainDir(id), 'thinking.json');
+}
+
+export function readThinkingFile(id) {
+  const main = thinkingFile(id);
+  for (const [i, f] of [main, main + '.bak'].entries()) {
+    try {
+      const raw = fs.readFileSync(f, 'utf8');
+      const obj = JSON.parse(raw);
+      if (obj && typeof obj === 'object') {
+        // 主档坏了，用备份救回来时顺手写回主档，别让它在磁盘上一直坏着
+        if (i === 1) { try { writeJsonAtomic(main, obj); } catch { /* 写不回也不影响这次读 */ } }
+        return obj;
+      }
+    } catch { /* 试下一个 */ }
+  }
+  return null;
+}
+
+/** 写思维库：先备份旧档，再原子写；失败不影响主流程 */
+export function writeThinkingFile(id, thinking, { merge = false, before = null } = {}) {
+  try {
+    const file = thinkingFile(id);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const doWrite = () => {
+      let out = thinking;
+      const disk = readJson(file, null);
+      if (merge) {
+        if (disk && disk.v === 1) out = mergeThinking(disk, thinking);
+        // 计数器按"本次增量"合并：10 个进程各学 1 轮，磁盘上应该是 10，不是 1
+        if (before && disk && out?.metrics) {
+          const pre = before ?? {};
+          const now = thinking.metrics ?? {};
+          for (const [k, v] of Object.entries(now)) {
+            if (typeof v !== 'number') continue;
+            const d = v - Number(pre[k] ?? 0);
+            if (!d) continue;
+            out.metrics[k] = Math.max(0, Number(disk?.metrics?.[k] ?? 0) + d);
+          }
+        }
+      }
+      if (fs.existsSync(file)) {
+        let good = false;
+        try { JSON.parse(fs.readFileSync(file, 'utf8')); good = true; } catch { good = false; }
+        // 只有旧档还能解析才覆盖 .bak；坏档不能把最后一版好备份冲掉
+        if (good) { try { fs.copyFileSync(file, file + '.bak'); } catch { /* 备份失败继续写 */ } }
+      }
+      writeJsonAtomic(file, out);
+      return out;
+    };
+    const out = merge ? withLock(id, doWrite) : doWrite();
+    if (thinking && typeof thinking === 'object') {
+      // 把合并结果回填给调用方（脑内镜像也跟着新）
+      thinking.experiences = out.experiences;
+      thinking.principles = out.principles;
+      thinking.metrics = out.metrics;
+      thinking.profile = out.profile;
+      thinking.coldStart = out.coldStart;
+    }
+    return true;
+  } catch (e) {
+    if (process.env.FEIYU_DEBUG_THINK) console.error('[thinking] 写失败:', e?.message ?? e);
+    return false;
+  }
 }
 
 export function brainFile(id) {

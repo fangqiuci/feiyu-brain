@@ -60,16 +60,17 @@ t('仍然 re-export 了库 API（两种用法共用一个包）', () => {
 
 mod.apply(ctx, { brainId: 'dsh', dataDir: tmp, roleDir: roles, mode: 'full' });
 
-t('注册了 17 个工具（full 模式）', () => {
-  if (tools.length !== 17) throw new Error(`实际 ${tools.length} 个：${tools.map((x) => x.name).join(',')}`);
+t('注册了 21 个工具（full 模式）', () => {
+  if (tools.length !== 21) throw new Error(`实际 ${tools.length} 个：${tools.map((x) => x.name).join(',')}`);
 });
 
 t('工具名符合约定', () => {
   const names = tools.map((x) => x.name).sort().join(',');
   const want = [
-    'feiyu_act', 'feiyu_app', 'feiyu_capability', 'feiyu_diary', 'feiyu_emotion', 'feiyu_feel',
-    'feiyu_intent', 'feiyu_lint', 'feiyu_mind', 'feiyu_observe', 'feiyu_plan', 'feiyu_pulse',
-    'feiyu_snapshot', 'feiyu_starmap', 'feiyu_status', 'feiyu_tick', 'feiyu_wake',
+    'feiyu_act', 'feiyu_app', 'feiyu_capability', 'feiyu_coldstart', 'feiyu_diary', 'feiyu_emotion',
+    'feiyu_feel', 'feiyu_intent', 'feiyu_learn', 'feiyu_lint', 'feiyu_migrate', 'feiyu_mind',
+    'feiyu_observe', 'feiyu_plan', 'feiyu_pulse', 'feiyu_snapshot', 'feiyu_starmap', 'feiyu_status',
+    'feiyu_think', 'feiyu_tick', 'feiyu_wake',
   ].join(',');
   if (names !== want) throw new Error(names);
 });
@@ -236,6 +237,89 @@ t('feiyu_app 能收到 approved / x / y / delta（不然闸门是死的）', () 
   for (const k of ['approved', 'x', 'y', 'delta']) {
     if (!props.includes(k)) throw new Error('缺参数: ' + k);
   }
+});
+
+await ta('feiyu_learn / feiyu_think / feiyu_migrate 端到端', async () => {
+  const l1 = await byName.feiyu_learn.execute({ id: 'dsh', draft: '总之早点睡，希望能帮到你。', final: '谁惹的？', scene: '甲说累', model: 'V4' });
+  if (l1.status !== 'recorded') throw new Error('learn 状态 ' + l1.status);
+  const l2 = await byName.feiyu_learn.execute({ id: 'dsh', final: '只有终稿' });
+  if (l2.status !== 'skipped_no_draft') throw new Error('no-draft 状态 ' + l2.status);
+  const th = await byName.feiyu_think.execute({ id: 'dsh', text: '今天累死了' });
+  if (!th.ok || !th.text) throw new Error('think 空');
+  const plan = await byName.feiyu_migrate.execute({ id: 'dsh', action: 'plan' });
+  if (!Array.isArray(plan.cases) || !plan.cases.length) throw new Error('migrate plan 空');
+  const sub = await byName.feiyu_migrate.execute({
+    id: 'dsh', action: 'submit', model: 'V5',
+    answers: plan.cases.map((c) => ({ id: c.id, answer: c.herMove })),
+    verdicts: plan.cases.map((c) => ({ id: c.id, verdict: 'same' })),
+  });
+  if (!sub.ok || sub.retire < 1) throw new Error('migrate 没退役：' + JSON.stringify(sub).slice(0, 100));
+  const st = await byName.feiyu_migrate.execute({ id: 'dsh', action: 'status' });
+  if (!st.metrics) throw new Error('migrate status 缺指标');
+  const bad = await byName.feiyu_migrate.execute({
+    id: 'dsh', action: 'submit', model: 'V5',
+    answers: plan.cases.map((c) => ({ id: c.id, answer: '会' })),
+    verdicts: plan.cases.map((c) => ({ id: c.id, verdict: 'ok' })),
+  });
+  if (!/不合法/.test(bad.text)) throw new Error('非法 verdict 没提示：' + bad.text.slice(0, 80));
+});
+
+await ta('feiyu_coldstart 出题 + 交答案结构校验', async () => {
+  const q = await byName.feiyu_coldstart.execute({ id: 'dsh', action: 'questions' });
+  if (!q.ok || !Array.isArray(q.dilemmas) || !q.dilemmas.length) throw new Error('没出题');
+  const bad = await byName.feiyu_coldstart.execute({ id: 'dsh', action: 'submit', answers: ['嗯', '哦'] });
+  if (bad.ok || !/answers 应为/.test(bad.text)) throw new Error('字符串数组没有报错');
+  const good = await byName.feiyu_coldstart.execute({
+    id: 'dsh', action: 'submit',
+    answers: q.dilemmas.map((d) => ({ scene: d.scene, answer: '我不知道。' })),
+  });
+  if (!good.ok || good.added < 1) throw new Error('合法答案没吸收');
+});
+
+await ta('status 里有思维行（六指标不再被吞）', async () => {
+  await byName.feiyu_learn.execute({ id: 'dsh', draft: '总之早点睡，希望能帮到你。', final: '谁惹的？', scene: '乙说累' });
+  const st = await byName.feiyu_status.execute({ id: 'dsh' });
+  if (!/思维\s+经验/.test(st.text)) throw new Error('status 没有思维行：' + st.text.slice(0, 120));
+  for (const k of ['原则', '轮次', '改写', '复用', '覆盖率', '退役']) {
+    if (!st.text.includes(k)) throw new Error('status 六指标缺 ' + k);
+  }
+});
+
+await ta('老鱼 think 不会冒充新鱼出冷启动题', async () => {
+  await byName.feiyu_learn.execute({ id: 'dsh', draft: '总之早点睡，希望能帮到你。', final: '谁惹的？', scene: '丙说累' });
+  const th = await byName.feiyu_think.execute({ id: 'dsh', text: '' });
+  if (/还没有经验/.test(th.text)) throw new Error('老鱼被当成新鱼：' + th.text.slice(0, 80));
+});
+
+await ta('preset 注册休闲软件，念头不再只有抖音', async () => {
+  const r = await byName.feiyu_capability.execute({ action: 'preset', apps: 'leisure' });
+  if (!r.ok || !/bilibili/.test(r.text)) throw new Error('preset 失败：' + r.text);
+  const list = await byName.feiyu_capability.execute({ action: 'list' });
+  if (!/bilibili/.test(list.text) || !/zhihu/.test(list.text)) throw new Error('清单没进去');
+  // 心跳有时钟间隔，这里只验注册；念头变化由 pulse 的时钟决定
+  const caps = byName.feiyu_capability;
+  if (!caps) throw new Error('缺 capability');
+});
+
+await ta('feiyu_think 传 draft 会审稿', async () => {
+  const rv = await byName.feiyu_think.execute({ id: 'dsh', text: '甲说累', draft: '听着累。总之你要早点睡，希望能帮到你。' });
+  if (rv.verdict !== 'revise') throw new Error('没判 revise：' + JSON.stringify(rv).slice(0, 100));
+  const okv = await byName.feiyu_think.execute({ id: 'dsh', text: '甲说累', draft: '听着累。谁惹的？' });
+  if (okv.verdict !== 'pass') throw new Error('没判 pass');
+});
+
+await ta('主动发起：没有手也能想，有手才发', async () => {
+  const a = await byName.feiyu_pulse.execute({ id: 'dsh', action: 'initiate' });
+  if (!a.ok || !a.initiative || !a.initiative.thought) throw new Error('没冒出主动念头：' + JSON.stringify(a).slice(0, 100));
+  if (a.initiative.hasHand) throw new Error('没注册发送工具却说有手');
+  await byName.feiyu_capability.execute({ action: 'add', name: 'send_message', description: '发消息' });
+  const b = await byName.feiyu_pulse.execute({ id: 'dsh', action: 'initiate' });
+  if (!b.initiative.hasHand || b.initiative.tool !== 'send_message') throw new Error('有手了还没接上');
+});
+
+await ta('feiyu_learn 能教概念（不只草稿/终稿）', async () => {
+  const r = await byName.feiyu_learn.execute({ id: 'dsh', term: '光合作用', definition: '植物用光把二氧化碳和水变成养分', why: '解释植物为什么需要光' });
+  if (r.status !== 'concept' || !r.ok) throw new Error('没记住概念：' + JSON.stringify(r).slice(0, 100));
 });
 
 console.log(`✔ DSH 插件形态可用（${pass}/${pass}）`);

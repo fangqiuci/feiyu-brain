@@ -1,0 +1,27 @@
+{
+  "base_url": {
+    "type": "string",
+    "description": "feiyu-brain 边车地址（先跑：npx feiyu serve --port 7788）",
+    "default": "http://127.0.0.1:7788"
+  },
+  "brain_id": {
+    "type": "string",
+    "description": "用哪条鱼（脑 id）",
+    "default": "default"
+  },
+  "inject": {
+    "type": "boolean",
+    "description": "每轮把她的状态注入 system prompt",
+    "default": true
+  },
+  "observe": {
+    "type": "boolean",
+    "description": "把用户消息记成经历（她才会记得）",
+    "default": true
+  },
+  "model_name": {
+    "type": "string",
+    "description": "可选：告诉脑子这一轮用的模型名（换模型时靠它识别）。不知道就留空",
+    "default": ""
+  }
+}

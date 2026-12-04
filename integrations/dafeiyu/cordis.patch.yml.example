@@ -1,0 +1,11 @@
+# 手工挂载示例（二选一：用 bundles 就不要再写这个）
+#
+# 放到：<大肥鱼>/data/profiles/work/cordis.patch.yml
+- insert:
+    - id: feiyu-brain
+      name: feiyu-brain
+      config:
+        brainId: dafeiyu
+        # 改成你的实际路径（反斜杠要转义或改用正斜杠）
+        dataDir: D:/dafeiyu/data/feiyu-brain
+        roleDir: D:/dafeiyu/data/feiyu-brain/roles

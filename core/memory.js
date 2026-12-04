@@ -383,6 +383,7 @@ export function emptyMemory() {
     taste: {},        // key → score（她的口味：解压 0.9 / 带货 -0.8）
     impressions: {},  // name → { traits:[], count, lastAt, kind:'impression', ... }
     apps: {},         // 平台记忆：douyin / bilibili / wechat / qq / … 各一桶
+    interactions: [], // 她回过谁：{app, action, target, text, replyTo, at}
     episodes: [],     // { id, at, who, what, feel, outcome, context, strategy, kind:'episode' }
     imagination: [],  // 幻想：永不进 episodes（I6）
     cards: [],        // 记忆卡片：上下文过长时的中段锚点

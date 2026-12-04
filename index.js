@@ -19,6 +19,7 @@ import { moodResidue } from './core/clock.js';
 import { expressiveness, expressLine, topicFit } from './core/audience.js';
 import { desireToReply, desireLine } from './core/desire.js';
 import { motivation, behaviorVector, DIMS } from './core/need.js';
+import { initiative } from './core/initiative.js';
 import { pulse as heartbeatPulse, markDone, dropThought, topThought, thoughtLine, boredomGrowth } from './core/heartbeat.js';
 import { makePlan, stepPlan, finishPlan } from './lib/plan.mjs';
 import { buildIntent } from './lib/intent.mjs';
@@ -53,6 +54,15 @@ function clearStuck(brain) {
   try { if (brain.meta?.stuck) delete brain.meta.stuck; } catch { /* 忽略 */ }
 }
 import { judgeValue, pendJudgment, settleJudgment, pendingJudgments } from './core/value.js';
+import {
+  initThinking, learnTurn as learnTurnRaw, retrieveThinking, thinkingSection,
+  coldStartDilemmas, coldStartFor as coldStartForRaw, absorbColdStart, migratePlan, migrateSubmit,
+  thinkingMetrics, thinkingSummary, recordModel as recordModelRaw,
+  mergeThinking,
+  consolidate,
+  reviewDraft,
+  evolveThinking,
+} from './core/thinking.js';
 import { heardPhrase, buildNodes, renderHtml, isDestroyedGlobal, markDestroyedGlobal, takeUseToken, peekUseTokens } from './lib/starmap.mjs';
 import { sidebarHtml } from './lib/panel.mjs';
 import { chooseRetort, recordRetortOutcome } from './core/retort.js';
@@ -65,13 +75,14 @@ import { parseAny, dedupe, MIGRATE_FORMATS } from './core/migrate.js';
 import { dayKey, dayDigest } from './core/diary.js';
 import { driverFor } from './core/driver.js';
 import {
-  recordSeen, recallApp, appTaste, appSummary, similarSeen, emptyApps,
+  recordSeen, recallApp, appTaste, appSummary, similarSeen, emptyApps, recordInteraction, recentInteractions,
   priorTaste, effectiveTaste, nudgeTraits, chooseApp, chooseContent, AFFINITY, APP_AFFINITY,
 } from './core/apps.js';
 import {
   ROOT, loadBrain, saveBrain, scheduleSave, flushPending, appendAudit, readAudit, listBrains,
   setDataDir, setRoleDir, dataDir, roleDir, brainDir, dataDirSource, isDataDirInsidePackage,
   setEpisodeWindow, episodeWindow, readYear, listYears, rotateArchive, withLock, assertSafeBrainId,
+  cardHash, readThinkingFile, writeThinkingFile,
 } from './store.js';
 
 const DEFAULT_ID = 'default';
@@ -416,9 +427,25 @@ export function getBrief(id = DEFAULT_ID) {
  * sections 可选：persona / flow / body / mood / memory / search
  * budget 是**总字数上限**，超了就从低优先级的段开始砍（persona 保底不砍）。
  */
-export const WAKE_SECTIONS = ['persona', 'self', 'desire', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'bond', 'concept', 'flow', 'body', 'mood', 'recent', 'memory', 'search', 'stuck'];
+export const WAKE_SECTIONS = ['persona', 'self', 'desire', 'thought', 'hunger', 'voice', 'thinking', 'wants', 'expect', 'threads', 'relation', 'bond', 'concept', 'flow', 'body', 'mood', 'recent', 'memory', 'exchange', 'search', 'stuck'];
 /** 预算不够时的砍法：越靠后越先砍 */
-const WAKE_PRIORITY = ['persona', 'self', 'desire', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'concept', 'bond', 'mood', 'recent', 'flow', 'memory', 'body', 'search', 'stuck'];
+const WAKE_PRIORITY = ['persona', 'self', 'desire', 'thought', 'hunger', 'voice', 'thinking', 'wants', 'expect', 'threads', 'relation', 'concept', 'bond', 'mood', 'recent', 'flow', 'memory', 'exchange', 'body', 'search', 'stuck'];
+
+/**
+ * 把唤醒拆成两块：身份（人设卡+此刻）和判断（思维层）。
+ * 判断**不是**人设卡的一部分——它和模型同级，单独交给宿主并排拼。
+ */
+export function wakeParts(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
+  const b = ensureBrain(id);
+  const all = Array.isArray(opts?.sections) && opts.sections.length
+    ? opts.sections.filter((x) => WAKE_SECTIONS.includes(x) && x !== 'thinking')
+    : WAKE_SECTIONS.filter((x) => x !== 'thinking');
+  const identity = wakeLine(id, eventOrCue, { ...opts, sections: all.length ? all : ['persona'] });
+  const cue = eventOrCue?.who !== undefined ? eventOrCue : toCue(eventOrCue);
+  const text = typeof cue === 'string' ? cue : (cue?.text ?? cue?.words ?? '');
+  const th = thinkingSection(b, text, { framing: true });
+  return { identity, thinking: th.text, hits: th.hits };
+}
 
 export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   const brain = ensureBrain(id);
@@ -520,6 +547,20 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   } catch (e) { logOnce('[brain] 动机算失败（已忽略）：' + (e?.message ?? e)); }
 
   // 卡住的事：不装作没事，也不一直挂着——三天内会提
+  // 思维层：这一轮她该带着哪几条经验（没有就是空）
+  try {
+    const model = String(opts?.model ?? eventOrCue?.model ?? '');
+    const rec = model ? recordModelRaw(brain, model) : { changed: false };
+    const cueText = typeof cue === 'string' ? cue : (cue?.text ?? cue?.words ?? '');
+    const th = thinkingSection(brain, cueText, { framing: true });
+    if (th.text) seg.thinking = th.text;
+    // 模型变了必须落盘：宿主大多只调 wake，不落盘重启就丢 stale，迁移永远触发不了
+    if (rec.changed) {
+      saveBrain(brain);
+      writeThinkingFile(brain.id, brain.thinking, { merge: true });
+    }
+  } catch (e) { logOnce('[brain] 思维段拼装失败（已忽略）：' + (e?.message ?? e)); }
+
   try {
     const st = brain.meta?.stuck;
     if (st && nowMs() - Number(st.at ?? 0) < 3 * 86400000) {
@@ -582,6 +623,18 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   if (cue) {
     const hit = retrieve(cue, brain.memory);
     if (hit.text) seg.memory = `【想到的】\n${String(hit.text).slice(0, 320)}`;
+
+  // 她回过谁——不能只记得刷过什么，不记得跟谁说过话
+  try {
+    const ex = recentInteractions(brain.memory, { limit: 2 });
+    if (ex.length) {
+      seg.exchange = '【回过谁】' + ex.map((x) => {
+        const app = x.app ? x.app + ' ' : '';
+        const act = x.action === 'reply' ? '回了' : x.action === 'comment' ? '评论了' : '找了';
+        return app + act + (x.target || '有人') + (x.text ? '「' + String(x.text).slice(0, 16) + '」' : '');
+      }).join('；');
+    }
+  } catch { /* 交互记忆坏了不影响唤醒 */ }
     // 「被想起来」也算提起：检索命中的记忆会续命，一直没人想起的才会老化
     if (hit.items?.length) touchByIds(brain.memory, hit.items.map((i) => i.id), nowMs());
 
@@ -980,6 +1033,9 @@ export function settleBrain(id = DEFAULT_ID, now = nowMs()) {
       // 蜕了壳，「我是谁」要跟着重写
       refreshNarrative(brain, 'shell');
     }
+
+    // 思维自己的升级：不靠换模型，也不靠再训练
+    try { evolveThinking(brain, { now }); } catch { /* 演化失败不挡结算 */ }
 
     // 人设：只有长期没人碰的命题才褪色
     brain.persona.units = decay(brain.persona.units, Math.floor(days), now, { quietDays: compressDays });
@@ -1595,6 +1651,20 @@ export async function execAction(id = DEFAULT_ID, action = {}) {
   const res = await driver.exec(action);
   const rec = recordAction(brain.body, action, res, res.evidence);
   brain.memory.lastActions = [...(brain.memory.lastActions ?? []), rec].slice(-50);
+  // 做过的事也要记：回复了谁、评论了什么，不只是"看过"
+  try {
+    const t = String(action?.type ?? '').toLowerCase();
+    if (res.ok !== false && (/reply|comment|send|message|dm|chat/.test(t) || action?.target || action?.replyTo)) {
+      recordInteraction(brain.memory, action?.app ?? action?.platform ?? '', {
+        action: t,
+        target: action?.target ?? action?.who ?? action?.to,
+        targetId: action?.targetId ?? action?.toId,
+        text: action?.text ?? res.evidence,
+        replyTo: action?.replyTo,
+        at: nowMs(),
+      });
+    }
+  } catch { /* 记交互失败不挡动作 */ }
   saveBrain(brain);
   appendAudit(id, {
     kind: 'action',
@@ -1683,14 +1753,31 @@ export function importRoleCard(id = DEFAULT_ID, cardText, { name = 'imported', s
 
   const { traits, units } = birthFromCard(String(cardText));
   const hash = crypto.createHash('sha1').update(String(cardText)).digest('hex').slice(0, 12);
+  const prevCardText = String(brain.persona?.cardText ?? '');
+  const prevHash = cardHash(prevCardText);
 
   brain.persona = {
     ...brain.persona,
+    // 卡原文必须跟着换：否则冷启动指纹还是旧卡，题不会重生成
+    cardText: String(cardText),
     traits,
     units,
     brief: '',
     source: { kind: 'card', name, source, hash, importedAt: nowMs() },
   };
+  brain.roleCard = name;
+
+  // 换卡 = 换了个人：上一张卡长出来的冷启动倾向不能继续当"她"
+  if (prevHash !== cardHash(String(cardText))) {
+    let changed = 0;
+    for (const e of brain.thinking?.experiences ?? []) {
+      if (e.features?.coldStart && e.status === 'active') { e.status = 'stale'; changed += 1; }
+    }
+    if (changed) {
+      consolidate(brain);
+      writeThinkingFile(brain.id, brain.thinking, { merge: true });
+    }
+  }
   brain.self.style = styleVector(traits);
   brain.self.styleName = dominantStyle(brain.self.style);
 
@@ -1732,6 +1819,19 @@ export function recordAppSeen(id = DEFAULT_ID, app, item = {}) {
   if (!entry) return { ok: false, reason: '缺 app 名' };
   saveBrain(brain);
   return { ok: true, app, entry };
+}
+
+/** 记一次她做过的事：回复/评论/私聊了谁 */
+export function recordAppAction(id = DEFAULT_ID, { app = '', action = 'reply', target = '', targetId = '', text = '', replyTo = '', at } = {}) {
+  const brain = ensureBrain(id);
+  const entry = recordInteraction(brain.memory, app, { action, target, targetId, text, replyTo, at });
+  saveBrain(brain);
+  return { ok: true, entry };
+}
+
+/** 最近回过谁 */
+export function interactionsOf(id = DEFAULT_ID, { limit = 5, who = '' } = {}) {
+  return recentInteractions(ensureBrain(id).memory, { limit, who });
 }
 
 /** 某个平台的印象；不传 app 就返回全部平台的摘要 */
@@ -2463,6 +2563,20 @@ function normalizeBrain(brain) {
   }
   if (!brain || typeof brain !== 'object') return brain;
   const M = emptyMemory();
+  initThinking(brain);
+  // 思维库双写：thinking.json 与镜像按 id 合并（多进程/崩溃后不丢经验），坏档退回镜像
+  try {
+    const ft = readThinkingFile(brain.id);
+    if (ft && ft.v === 1) {
+      const ftCount = (ft.experiences ?? []).length;
+      brain.thinking = mergeThinking(brain.thinking, ft);
+      initThinking(brain);
+      // 主档里有、thinking.json 里没有的经验：把文件同步过去，防主档坏时回退丢经验
+      if ((brain.thinking.experiences ?? []).length > ftCount) {
+        writeThinkingFile(brain.id, brain.thinking, { merge: true });
+      }
+    }
+  } catch { /* 读不到就用镜像 */ }
   brain.memory = { ...M, ...(brain.memory ?? {}) };
   for (const k of ['facts', 'taste', 'impressions', 'apps', 'strategies']) {
     if (!brain.memory[k] || typeof brain.memory[k] !== 'object') brain.memory[k] = {};
@@ -2791,11 +2905,20 @@ export function pulse(id = DEFAULT_ID, { scene = '', now = Date.now() } = {}) {
     capabilities: listCapabilities(),
   });
 
+  // 主动发起：没有人说话，她也得能想"找谁聊两句"
+  let init = null;
+  try {
+    const social = Number(m.vector?.social ?? 0);
+    init = initiative(brain, { capabilities: listCapabilities(), now, social });
+  } catch { /* 主动发起算不出不挡心跳 */ }
+  const social = Number(m.vector?.social ?? 0);
+  const chooseInit = Boolean(init && (!m.want || social >= 0.6 || m.top?.[0]?.dim === 'social'));
+  const pulseWant = chooseInit ? { ...init, score: init.score } : (m.want ?? null);
   const wantCount = (brain.memory?.wants ?? []).filter((w) => !w.approved).length;
   const r = heartbeatPulse({
     mind: brain.mind,
     drive: brain.drive,
-    want: m.want,
+    want: pulseWant,
     topDim: Number(m.top?.[0]?.value ?? 0),
     wantsCount: wantCount,
     now,
@@ -2808,7 +2931,7 @@ export function pulse(id = DEFAULT_ID, { scene = '', now = Date.now() } = {}) {
   if (r.pulsed && r.thought) {
     const hasHand = Boolean(listCapabilities().find((c) => c.name === r.thought.tool));
     dispatch = {
-      tool: r.thought.tool,
+      tool: r.thought.tool || 'send_message',
       why: r.thought.why,
       thought: r.thought.thought,
       hasHand,
@@ -2816,13 +2939,21 @@ export function pulse(id = DEFAULT_ID, { scene = '', now = Date.now() } = {}) {
     };
   }
 
+  if (chooseInit && r.pulsed) brain.mind.lastInitiativeAt = now;
   return {
     ...r,
     dispatch,
-    want: m.want ?? null,
+    initiative: init ?? null,
+    want: pulseWant,
     boredom: Number(brain.drive.boredom.toFixed(2)),
     thoughtLine: thoughtLine(brain.mind, now),
   };
+}
+
+/** 主动发起：她现在想找谁说话（宿主可直接调，不必等心跳） */
+export function initiativeFor(id = DEFAULT_ID, { now = Date.now() } = {}) {
+  const b = ensureBrain(id);
+  return initiative(b, { capabilities: listCapabilities(), now, social: 0.6 });
 }
 
 /** 她心里的念头 */
@@ -3353,6 +3484,81 @@ export function starmapStatus(id = DEFAULT_ID, { max = 3 } = {}) {
 /** 她听没听出暗号（给宿主判断用） */
 export function starmapHeard(text) {
   return heardPhrase(text);
+}
+
+/**
+ * 学一轮：宿主把"草稿 + 终稿"交回来，她从中抽经验。
+ * 这是 3.0.0 学习闭环的入口 —— 没有差分就不产生经验。
+ */
+export function learnTurn(id = DEFAULT_ID, { draft = '', final = '', scene = '', who = '', model = '', feedback = {} } = {}) {
+  const b = ensureBrain(id);
+  const before = { ...(b.thinking?.metrics ?? {}) };
+  const r = learnTurnRaw(b, { draft, final, scene: scene || '', who, model, feedback });
+  if (r.saved) {
+    saveBrain(b);
+    const okw = writeThinkingFile(b.id, b.thinking, { merge: true, before });
+    if (process.env.FEIYU_DEBUG_THINK) console.error('[learn] id=' + JSON.stringify(b.id) + ' dataDir=' + dataDir() + ' write=' + okw);
+  }
+  return { ok: true, status: r.status, saved: r.saved, text: r.text, metrics: r.metrics };
+}
+
+/** 这一轮该怎么想（宿主没把唤醒拼进去时单独取） */
+export function thinkFor(id = DEFAULT_ID, text = '') {
+  const b = ensureBrain(id);
+  const th = thinkingSection(b, text);
+  saveBrain(b);
+  writeThinkingFile(b.id, b.thinking, { merge: true });
+  return { ok: true, text: th.text || '（还没有长出自己的经验）', hits: th.hits };
+}
+
+/** 冷启动：从她的人设卡矛盾点生成两难（不是固定题库） */
+export function coldStartFor(id = DEFAULT_ID) {
+  const b = ensureBrain(id);
+  const hash = cardHash(b.persona?.cardText ?? b.roleCard ?? '');
+  const r = coldStartForRaw(b, hash);
+  if (!r.cached) { saveBrain(b); writeThinkingFile(b.id, b.thinking, { merge: true }); }
+  return { ok: true, dilemmas: r.dilemmas, card: b.persona?.name ?? '', cached: r.cached };
+}
+
+export function absorbColdStartFor(id = DEFAULT_ID, { answers = [], model = '' } = {}) {
+  const b = ensureBrain(id);
+  const r = absorbColdStart(b, { answers, model });
+  if (r.ok) { saveBrain(b); writeThinkingFile(b.id, b.thinking, { merge: true }); }
+  return {
+    ok: r.ok, added: r.added, invalid: r.invalid ?? 0, total: r.total,
+    text: r.ok
+      ? '冷启动记下 ' + r.added + ' 条倾向。'
+      : '没有可用的回答。answers 应为 [{"scene":"...","answer":"..."}]，不是字符串数组。',
+  };
+}
+
+/** 换模型：拿她的旧案例回放，去重 / 保留 / 观察 */
+export function migrateFor(id = DEFAULT_ID, { action = 'plan', model = '', answers = [], verdicts = [], signals = [] } = {}) {
+  const b = ensureBrain(id);
+  if (action === 'plan') return migratePlan(b, {});
+  const r = migrateSubmit(b, { model, answers, verdicts, signals });
+  saveBrain(b);
+  writeThinkingFile(b.id, b.thinking, { merge: true });
+  return r;
+}
+
+/** 思维审模型草稿：制衡的第一半 */
+export function reviewFor(id = DEFAULT_ID, { draft = '', scene = '' } = {}) {
+  const b = ensureBrain(id);
+  return reviewDraft(b, { draft, scene });
+}
+
+/** 看她现在的思维：经验 / 模型 / 智力指标 */
+export function thinkingOf(id = DEFAULT_ID) {
+  const b = ensureBrain(id);
+  return {
+    ok: true,
+    text: thinkingSummary(b),
+    metrics: thinkingMetrics(b),
+    profile: b.thinking?.profile ?? {},
+    experiences: (b.thinking?.experiences ?? []).filter((e) => e.status === 'active').slice(-20).map((e) => ({ id: e.id, move: e.move, anti: e.anti, confidence: e.confidence, scene: e.scene, variants: e.variants ?? [] })),
+    principles: (b.thinking?.principles ?? []).filter((p) => p.status === 'active').map((p) => ({ id: p.id, rule: p.rule, confidence: p.confidence, count: p.count })),
+  };
 }
 
 export function snapshot(id = DEFAULT_ID) {

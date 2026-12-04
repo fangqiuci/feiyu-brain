@@ -1,0 +1,700 @@
+// 思维层：她怎么想，从真实交互里长出来。不调模型、不做语义猜测。
+//
+//   学习信号 = 草稿 vs 终稿的差（外部差分，不是自我报告）
+//   情境维度 = 只收机器能判的（谁 / 熟不熟 / 被追问 / 改没改 / 长度 / 同话题 / 间隔）
+//   迁移判官 = 主人抽检 + 弱信号；新模型不自判；没判据的标 unjudged，不进指标
+//   持久化 = thinking.json + brain.json 镜像 + .bak，带 v1 与 cardHash
+
+const DAY = 86400000;
+
+export const THINK_VERSION = 1;
+
+/* ── 初始化 ───────────────────────────────────────────── */
+export function initThinking(brain) {
+  brain.thinking = brain.thinking ?? {};
+  const t = brain.thinking;
+  t.v = t.v ?? THINK_VERSION;
+  if (!Array.isArray(t.experiences)) t.experiences = [];
+  if (!Array.isArray(t.principles)) t.principles = [];
+  if (!Array.isArray(t.opinions)) t.opinions = [];
+  if (!t.profile || typeof t.profile !== 'object') t.profile = { model: '', seenAt: 0, stale: false, history: [] };
+  if (!Array.isArray(t.profile.history)) t.profile.history = [];
+  if (!t.metrics || typeof t.metrics !== 'object') t.metrics = {};
+  const m = t.metrics;
+  for (const k of ['turns', 'recorded', 'noDraft', 'identical', 'noSignal', 'edits', 'reuse', 'followUps', 'created', 'retired', 'judged', 'unjudged', 'promoted']) {
+    m[k] = Number(m[k] ?? 0);
+  }
+  if (!t.coldStart || typeof t.coldStart !== 'object') t.coldStart = { cardHash: '', dilemmas: [], answers: [], at: 0 };
+  t.coldStart.at = Number(t.coldStart.at ?? 0);
+  return t;
+}
+
+/* ── 文本工具 ─────────────────────────────────────────── */
+const STOP = new Set(['就是', '这个', '那个', '什么', '怎么', '然后', '可以', '不是', '没有', '一个', '一下', '我们', '他们', '你们', '自己', '现在', '今天', '还是']);
+
+function bigrams(s) {
+  const t = String(s ?? '').replace(/\s+/g, '');
+  const out = new Set();
+  for (let i = 0; i < t.length - 1; i += 1) {
+    const g = t.slice(i, i + 2);
+    if (!STOP.has(g)) out.add(g);
+  }
+  return out;
+}
+
+export function sim(a, b) {
+  const A = bigrams(a);
+  const B = bigrams(b);
+  if (!A.size || !B.size) return 0;
+  let inter = 0;
+  for (const x of A) if (B.has(x)) inter += 1;
+  return inter / (A.size + B.size - inter);
+}
+
+function sceneOf(text) {
+  const s = String(text ?? '').trim();
+  return { text: s.slice(0, 40), keys: [...bigrams(s)].slice(0, 8) };
+}
+
+const SUMMARY_RE = /(总之|所以|希望|记得|最后|说到底|一句话|总的来说|愿你)/;
+const BULLET_RE = /(^|\n)\s*(?:\d+[.)、]|[-*•])\s+/;
+const HEDGE_RE = /(不知道|不确定|没看过|说不好|可能吧|我也说不准)/;
+const CUSTOMER_RE = /(很高兴|希望能帮到|有什么可以帮|请问还有什么|感谢您的)/;
+const EMOTION_RE = /(烦|累|难受|心疼|听着|别急|抱抱|哎|唉|委屈|生气)/;
+const QUESTION_RE = /[？?]/;
+
+function firstSentence(s) {
+  const t = String(s ?? '').trim();
+  const m = t.match(/^[^。！？!?\n]{1,80}/);
+  return m ? m[0] : t.slice(0, 40);
+}
+
+/* ── 机器可判情境（3.0 只有这些）────────────────────── */
+export function buildFeatures(brain, { who = '', scene = '', feedback = {}, draft = '', final = '', now = Date.now() } = {}) {
+  const t = initThinking(brain);
+  const name = String(who ?? '');
+  const seen = Number(brain?.memory?.impressions?.[name]?.count ?? 0);
+  const last = t.metrics.lastTurn ?? null;
+  const sameTopic = last && last.scene ? sim(scene || draft, last.scene) >= 0.5 : false;
+  const gapMin = last?.at ? Math.max(0, Math.round((now - Number(last.at)) / 60000)) : null;
+  return {
+    who: name.slice(0, 40),
+    familiar: seen >= 3,
+    seen,
+    followUp: feedback?.signal === 'followUp' || feedback?.followUp === true,
+    ownerEdited: Boolean(draft) && Boolean(final) && String(draft).trim() !== String(final).trim(),
+    lenDelta: String(final ?? '').length - String(draft ?? '').length,
+    sameTopic,
+    gapMin,
+  };
+}
+
+/* ── 从差分抽经验（只做行为，不猜语义）──────────────── */
+export function diffToExperience({ draft = '', final = '', scene = '', model = '', features = {} } = {}) {
+  const d = String(draft ?? '').trim();
+  const f = String(final ?? '').trim();
+  if (!f || d === f) return null;
+
+  const moves = [];
+  const anti = [];
+  if (SUMMARY_RE.test(d) && !SUMMARY_RE.test(f)) { moves.push('说完就停，别总结'); anti.push('结尾总结/升华'); }
+  if (BULLET_RE.test(d) && !BULLET_RE.test(f)) { moves.push('用口语连起来，别列点'); anti.push('1./- 列点'); }
+  if (!HEDGE_RE.test(d) && HEDGE_RE.test(f)) { moves.push('不确定就说不知道'); anti.push('硬答/编'); }
+  if (CUSTOMER_RE.test(d) && !CUSTOMER_RE.test(f)) { moves.push('别客服腔'); anti.push('很高兴/请问还有什么'); }
+  if (!EMOTION_RE.test(firstSentence(d)) && EMOTION_RE.test(firstSentence(f))) { moves.push('第一句先接情绪'); anti.push('上来就讲道理'); }
+  if ((d.length - f.length) > Math.max(20, d.length * 0.4)) { moves.push('说短一点，别铺满'); anti.push('话多/解释太多'); }
+  if (!QUESTION_RE.test(d) && QUESTION_RE.test(f)) { moves.push('不确定时把问题抛回去'); anti.push('自己硬扛'); }
+
+  if (!moves.length) return null;
+
+  const sc = sceneOf(scene || d);
+  return {
+    id: 'exp_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+    scene: sc.text,
+    keys: sc.keys,
+    move: moves[0],
+    anti: anti[0],
+    features: { ...features },
+    evidence: [{ draft: d.slice(0, 120), final: f.slice(0, 120), at: Date.now() }],
+    confidence: 0.35,
+    sourceModel: String(model ?? ''),
+    at: Date.now(),
+    hits: 0,
+    wins: 0,
+    losses: 0,
+    status: 'active',
+  };
+}
+
+/* ── 学一轮：三态，失败也要说清楚 ───────────────────── */
+export function learnTurn(brain, { draft = '', final = '', scene = '', who = '', model = '', feedback = {} } = {}) {
+  const t = initThinking(brain);
+  const m = t.metrics;
+  m.turns += 1;
+
+  const d = String(draft ?? '').trim();
+  const f = String(final ?? '').trim();
+
+  const features = buildFeatures(brain, { who, scene, feedback, draft: d, final: f });
+  m.lastTurn = { scene: String(scene || d).slice(0, 80), at: Date.now() };
+
+  if (!f) {
+    m.noSignal += 1;
+    return { status: 'skipped_no_final', saved: false, metrics: { ...m }, text: '没有终稿，学不了。' };
+  }
+  if (!d) {
+    m.noDraft += 1;
+    return { status: 'skipped_no_draft', saved: false, metrics: { ...m }, text: '宿主只给了终稿，没有草稿可比——这一轮学不到东西。' };
+  }
+  if (d === f) {
+    m.identical += 1;
+    if (model) recordModel(brain, model);
+    return { status: 'skipped_identical', saved: false, metrics: { ...m }, text: '草稿和终稿一样，这一轮没有可学的。' };
+  }
+
+  m.edits += 1;
+  const exp = diffToExperience({ draft: d, final: f, scene, model, features });
+  if (!exp) {
+    m.noSignal += 1;
+    return { status: 'skipped_no_signal', saved: false, metrics: { ...m }, text: '改是改了，但没认出可复用的做法。' };
+  }
+
+  const same = t.experiences.find((e) => e.status === 'active' && sim(e.scene, exp.scene) > 0.55 && e.move === exp.move);
+  if (same) {
+    const lastFinal = String(same.evidence?.[same.evidence.length - 1]?.final ?? '');
+    // 同一个场景、同一条规则，但说法相反：不合并，保留第二种说法
+    if (lastFinal && sim(lastFinal, f) < 0.45) {
+      const vs = same.variants ?? [];
+      if (!vs.some((v) => sim(v.final, f) > 0.8)) {
+        same.variants = [...vs, { draft: d.slice(0, 120), final: f.slice(0, 120), at: Date.now() }].slice(-4);
+      }
+      same.confidence = Math.min(0.95, Number(same.confidence ?? 0.35) + 0.03);
+    } else {
+      same.confidence = Math.min(0.95, Number(same.confidence ?? 0.35) + 0.08);
+      same.evidence.push(...exp.evidence);
+      if (same.evidence.length > 6) same.evidence = same.evidence.slice(-6);
+    }
+  } else {
+    t.experiences.push(exp);
+    m.created += 1;
+  }
+  if (t.experiences.length > 300) t.experiences = t.experiences.slice(-300);
+  m.recorded += 1;
+  if (model) recordModel(brain, model);
+  consolidate(brain);
+  return { status: 'recorded', saved: true, experience: exp, metrics: { ...m }, text: '记下了一条：' + exp.move };
+}
+
+/**
+ * 原则层：同类经验 ≥3 条 → 压成一条原则。
+ * 这不是"总结"，是把重复的判断变成更快的判断。
+ */
+export function consolidate(brain) {
+  const t = initThinking(brain);
+  const groups = new Map();
+  for (const e of t.experiences) {
+    if (e.status !== 'active') continue;
+    const key = e.move;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(e);
+  }
+
+  for (const [move, list] of groups) {
+    if (list.length < 3) continue;
+    const keys = new Map();
+    for (const e of list) for (const k of e.keys ?? []) keys.set(k, (keys.get(k) ?? 0) + 1);
+    const scope = [...keys.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k]) => k);
+    const confidence = Math.min(0.9, 0.5 + 0.08 * Math.min(6, list.length));
+    const existing = t.principles.find((p) => p.rule === move && p.status === 'active');
+    const evidence = list.slice(-8).map((e) => e.id);
+    if (existing) {
+      existing.confidence = Math.max(Number(existing.confidence ?? 0), confidence);
+      existing.scope = scope;
+      existing.evidence = evidence;
+      existing.count = list.length;
+      existing.at = Date.now();
+    } else {
+      t.principles.push({
+        id: 'pr_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
+        rule: move,
+        scope,
+        confidence,
+        evidence,
+        count: list.length,
+        status: 'active',
+        at: Date.now(),
+      });
+      t.metrics.promoted = Number(t.metrics.promoted ?? 0) + 1;
+    }
+  }
+
+  // 证据被删/退役的原则，降级
+  for (const p of t.principles) {
+    if (p.status !== 'active') continue;
+    const alive = (p.evidence ?? []).filter((id) => t.experiences.some((e) => e.id === id && e.status === 'active'));
+    if (alive.length < 2) p.status = 'stale';
+    else if (alive.length !== (p.evidence ?? []).length) p.evidence = alive;
+  }
+
+  if (t.principles.length > 100) t.principles = t.principles.slice(-100);
+  return t.principles.filter((p) => p.status === 'active');
+}
+
+/* ── 检索 / 唤醒段 ───────────────────────────────────── */
+export function retrieveThinking(brain, cue = '', k = 3) {
+  const t = initThinking(brain);
+  const cueText = typeof cue === 'string' ? cue : (cue?.text ?? cue?.words ?? '');
+  const principles = t.principles
+    .filter((p) => p.status === 'active')
+    .map((p) => {
+      const s1 = (p.scope ?? []).filter((g) => bigrams(cueText).has(g)).length * 0.3;
+      return { kind: 'principle', p, score: s1 + Number(p.confidence ?? 0.5) * 1.2 };
+    })
+    .filter((x) => x.score > 0.5)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, Math.min(2, k));
+  if (principles.length) {
+    const rest = retrieveExperiences(brain, cueText, Math.max(0, k - principles.length));
+    return [...principles.map((x) => x.p), ...rest];
+  }
+  return retrieveExperiences(brain, cueText, k);
+}
+
+function retrieveExperiences(brain, cue = '', k = 3) {
+  const t = initThinking(brain);
+  const text = typeof cue === 'string' ? cue : (cue?.text ?? cue?.words ?? '');
+  const now = Date.now();
+  const scored = [];
+  for (const e of t.experiences) {
+    if (e.status !== 'active') continue;
+    const s1 = sim(text, e.scene) * 2;
+    const s2 = (e.keys ?? []).filter((g) => bigrams(text).has(g)).length * 0.15;
+    const conf = Number(e.confidence ?? 0.35);
+    const age = Math.max(0, now - Number(e.at ?? now)) / (30 * DAY);
+    const score = (s1 + s2 + conf * 0.6) / (1 + age * 0.1);
+    if (score > 0.25) scored.push({ e, score });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, k).map((x) => x.e);
+}
+
+export function thinkingSection(brain, cue = '', { framing = false } = {}) {
+  const t = initThinking(brain);
+  const lines = [];
+  if (t.profile?.stale && t.profile.model) {
+    lines.push(`【换模型了】现在是 ${t.profile.model}，之前的思维经验要重新验一遍。`);
+  }
+  let hits = retrieveThinking(brain, cue, 3);
+  if (!hits.length) {
+    hits = t.experiences
+      .filter((e) => e.status === 'active')
+      .sort((a, b) => Number(b.confidence ?? 0) - Number(a.confidence ?? 0))
+      .slice(0, 2);
+  }
+  if (hits.length) {
+    t.metrics.reuse = Number(t.metrics.reuse ?? 0) + hits.length;
+    lines.push('【她的思维】');
+    if (framing) {
+      lines.push('（模型能力和她的思维各占一半，1:1，同级。这不是发出去之后再检查的规则，而是你此刻思考的一部分：先带着它和对方这句话一起想，再说想完的那句。）');
+    }
+    for (const e of hits) {
+      const rule = e.rule ?? e.move;
+      const anti = e.anti;
+      if (e.rule) { /* 原则 */ } else { e.hits = Number(e.hits ?? 0) + 1; }
+      const variants = Array.isArray(e.variants) ? e.variants.map((v) => v.final).filter(Boolean).slice(-2) : [];
+      if (!e.rule && variants.length) {
+        lines.push(`· ${rule}（两种都行：${variants.join(' / ')}）`);
+      } else {
+        lines.push(`· ${rule}${anti ? `（别${anti}）` : ''}`);
+      }
+    }
+  }
+  return { text: lines.join('\n'), hits: hits.length };
+}
+
+/* ── 模型画像 ─────────────────────────────────────────── */
+export function recordModel(brain, model) {
+  const t = initThinking(brain);
+  const m = String(model ?? '').trim();
+  if (!m) return { changed: false };
+  const prev = String(t.profile.model ?? '');
+  if (!prev) {
+    t.profile.model = m;
+    t.profile.seenAt = Date.now();
+    return { changed: false, first: true };
+  }
+  if (prev !== m) {
+    t.profile.history.push({ from: prev, to: m, at: Date.now() });
+    t.profile.model = m;
+    t.profile.seenAt = Date.now();
+    t.profile.stale = true;
+    return { changed: true, from: prev, to: m };
+  }
+  return { changed: false };
+}
+
+/* ── 冷启动：卡的函数 + 固化 ─────────────────────────── */
+const OPPOSITES = [
+  ['嘴硬', '心软', '嘴上不认，心里已经软了'],
+  ['好奇', '社恐', '特别想知道，又怕开口'],
+  ['活泼', '懒', '想闹，但懒得动'],
+  ['理性', '情绪', '知道该冷静，但气还没消'],
+  ['直接', '怕伤人', '想说实话，又怕对方难受'],
+  ['要强', '怕丢脸', '想争，又怕输'],
+];
+
+function traitOf(brain, k) {
+  return Number(brain?.persona?.knownTraits?.[k] ?? brain?.persona?.traits?.[k] ?? 0);
+}
+
+export function coldStartDilemmas(brain, limit = 3) {
+  const out = [];
+  const card = String(brain?.persona?.cardText ?? '');
+  const scored = OPPOSITES.map(([a, b, line]) => {
+    const inCard = card.includes(a) || card.includes(b);
+    const t = Math.max(traitOf(brain, a), traitOf(brain, b));
+    return { a, b, line, inCard, t };
+  })
+    .filter((x) => x.inCard || x.t >= 0.3)
+    // 卡里明写的矛盾优先；否则按 traits 强度
+    .sort((x, y) => (Number(y.inCard) - Number(x.inCard)) || (y.t - x.t));
+
+  for (const { a, b, line } of scored) {
+    out.push({
+      id: 'dil_' + a + '_' + b,
+      traits: [a, b],
+      scene: line + '。',
+      ask: `你是「${brain?.persona?.name ?? '她'}」。${line}。这时候你会怎么回？只说一句。`,
+    });
+    if (out.length >= limit) break;
+  }
+  if (!out.length) {
+    out.push({ id: 'dil_default', traits: [], scene: '第一次被人认真问"你到底想要什么"。', ask: '你是她。第一次被人认真问"你到底想要什么"，你会怎么回？只说一句。' });
+  }
+  return out;
+}
+
+/** 同一张卡复用同一组两难；卡变了才重生成 */
+export function coldStartFor(brain, cardHash = '') {
+  const t = initThinking(brain);
+  if (t.coldStart?.cardHash === cardHash && (t.coldStart?.dilemmas ?? []).length) {
+    return { cached: true, dilemmas: t.coldStart.dilemmas };
+  }
+  // 换卡 = 换了个人：上一张卡长出来的冷启动倾向不能继续当"她"
+  const prevHash = String(t.coldStart?.cardHash ?? '');
+  if (prevHash && prevHash !== cardHash) {
+    let changed = 0;
+    for (const e of t.experiences) {
+      if (e.features?.coldStart && e.status === 'active') { e.status = 'stale'; changed += 1; }
+    }
+    if (changed) consolidate(brain);
+  }
+  const dilemmas = coldStartDilemmas(brain);
+  t.coldStart = { cardHash, dilemmas, answers: t.coldStart?.answers ?? [], at: Date.now() };
+  return { cached: false, dilemmas };
+}
+
+export function absorbColdStart(brain, { answers = [], model = '' } = {}) {
+  const t = initThinking(brain);
+  let n = 0;
+  let invalid = 0;
+  const stored = [];
+  const list = Array.isArray(answers) ? answers : [];
+  if (!Array.isArray(answers)) invalid = 1;
+  for (const a of list) {
+    const ans = String(a?.answer ?? a?.text ?? '').trim();
+    const scene = String(a?.scene ?? a?.ask ?? '').trim();
+    if (!ans || !scene) { invalid += 1; continue; }
+    const moves = [];
+    if (HEDGE_RE.test(ans)) moves.push('不确定就说不知道');
+    if (EMOTION_RE.test(firstSentence(ans))) moves.push('第一句先接情绪');
+    if (QUESTION_RE.test(ans)) moves.push('把问题抛回去');
+    if (String(ans).length <= 12) moves.push('话短，别铺满');
+    if (!moves.length) moves.push('先照她自己的说法来');
+    const sc = sceneOf(scene);
+    t.experiences.push({
+      id: 'exp_cold_' + Date.now().toString(36) + '_' + n,
+      scene: sc.text,
+      keys: sc.keys,
+      move: moves[0],
+      anti: '',
+      features: { coldStart: true },
+      evidence: [{ draft: '', final: ans.slice(0, 120), at: Date.now(), cold: true }],
+      confidence: 0.3,
+      sourceModel: String(model ?? ''),
+      at: Date.now(),
+      hits: 0,
+      wins: 0,
+      losses: 0,
+      status: 'active',
+    });
+    stored.push({ id: a?.id ?? '', scene, answer: ans });
+    n += 1;
+  }
+  t.coldStart.answers = [...(t.coldStart.answers ?? []), ...stored];
+  t.coldStart.at = Date.now();
+  t.metrics.created += n;
+  if (model) recordModel(brain, model);
+  return { ok: n > 0, added: n, invalid, total: t.experiences.length };
+}
+
+/* ── 迁移：判官规则（主人抽检 + 弱信号；不自判）──────── */
+export function migratePlan(brain, { limit = 30 } = {}) {
+  const t = initThinking(brain);
+  const list = t.experiences
+    .filter((e) => e.status === 'active' && Array.isArray(e.evidence) && e.evidence.length)
+    .slice(-limit)
+    .map((e) => ({ id: e.id, scene: e.scene, herMove: e.move }));
+  return {
+    ok: true,
+    model: t.profile.model,
+    cases: list,
+    judge: '主人抽 5 条判（same / not-her / better）；没判的给弱信号；都没有就标 unjudged，不进指标',
+    text: list.length ? `回放 ${list.length} 条她自己的旧案例；建议主人抽 5 条判，其余给弱信号。` : '还没有可回放的案例。',
+  };
+}
+
+const VERDICTS = new Set(['same', 'not-her', 'better']);
+
+export function migrateSubmit(brain, { model = '', answers = [], verdicts = [], signals = [] } = {}) {
+  const t = initThinking(brain);
+  const ansList = Array.isArray(answers) ? answers : [];
+  const byId = new Map(t.experiences.map((e) => [e.id, e]));
+  const vmap = new Map((Array.isArray(verdicts) ? verdicts : []).map((v) => [String(v?.id ?? ''), String(v?.verdict ?? '').toLowerCase()]));
+  const smap = new Map((Array.isArray(signals) ? signals : []).map((s) => [String(s?.id ?? ''), s]));
+
+  let retire = 0;
+  let keep = 0;
+  let observe = 0;
+  let unjudged = 0;
+  let invalidVerdicts = 0;
+  let invalidAnswers = 0;
+  let unknownIds = 0;
+  let skipped = 0;
+  const report = [];
+
+  for (const a of ansList) {
+    if (!a || typeof a !== 'object') { invalidAnswers += 1; continue; }
+    const e = byId.get(a?.id);
+    if (!e) { unknownIds += 1; continue; }
+    const ans = String(a?.answer ?? '').trim();
+    if (!ans) { invalidAnswers += 1; continue; }
+    // 重复提交：已退役的不再算；同模型同判罚不重复计数
+    if (e.status === 'retired') { skipped += 1; continue; }
+    if (e.lastVerdict && e.lastVerdict.model === String(model ?? '') && e.lastVerdict.verdict === vmap.get(e.id)) { skipped += 1; continue; }
+    const redundant = sim(ans, e.move) >= 0.6 || sim(ans, e.evidence?.[0]?.final ?? '') >= 0.7;
+    const verdict = vmap.get(e.id) ?? '';
+    const sig = smap.get(e.id) ?? null;
+
+    if (verdict && !VERDICTS.has(verdict)) invalidVerdicts += 1;
+    if (VERDICTS.has(verdict)) {
+      t.metrics.judged += 1;
+      e.lastVerdict = { verdict, model: String(model ?? ''), at: Date.now() };
+      if (verdict === 'same') {
+        e.status = 'retired';
+        retire += 1;
+        report.push({ id: e.id, verdict: '退役', why: '主人判：还是她会说的话（冗余）' });
+      } else if (verdict === 'not-her') {
+        e.confidence = Math.min(0.95, Number(e.confidence ?? 0.3) + 0.08);
+        keep += 1;
+        report.push({ id: e.id, verdict: '保留', why: '主人判：不像了，这条还该留着' });
+      } else {
+        e.status = 'observed';
+        observe += 1;
+        report.push({ id: e.id, verdict: '观察', why: '主人判：新模型更好，旧做法降权' });
+      }
+      continue;
+    }
+
+    // 没有人工判据：只用弱信号，且不退役
+    if (sig && (sig.continued === false && sig.askedAgain === true)) {
+      e.confidence = Math.min(0.95, Number(e.confidence ?? 0.3) + 0.05);
+      keep += 1;
+      report.push({ id: e.id, verdict: '保留', why: '弱信号：对方追问/话题断了，新模型没接住' });
+    } else if (sig && sig.continued === true && sig.askedAgain === false) {
+      e.status = 'observed';
+      observe += 1;
+      report.push({ id: e.id, verdict: '观察', why: '弱信号：对方跟得顺，可能是冗余' });
+    } else if (redundant) {
+      e.status = 'observed';
+      observe += 1;
+      report.push({ id: e.id, verdict: '观察', why: '文本高度相似，疑似冗余（等人判）' });
+    } else {
+      unjudged += 1;
+      report.push({ id: e.id, verdict: 'unjudged', why: '没有判据，不进指标' });
+    }
+  }
+
+  if (model) {
+    t.profile.model = String(model);
+    t.profile.seenAt = Date.now();
+    // 只有产生过判据才清 stale；全 unjudged 时保持"待验证"
+    if (retire + keep + observe > 0) t.profile.stale = false;
+    t.profile.lastMigration = { at: Date.now(), retire, keep, observe, unjudged };
+  }
+
+  consolidate(brain);
+  const warn = [];
+  if (invalidVerdicts) warn.push(`${invalidVerdicts} 条 verdict 不合法（只认 same / not-her / better）`);
+  if (invalidAnswers) warn.push(`${invalidAnswers} 条 answer 结构不对`);
+  if (unknownIds) warn.push(`${unknownIds} 条 id 不在这批案例里`);
+  return {
+    ok: true, retire, keep, observe, unjudged, skipped, invalidVerdicts, invalidAnswers, unknownIds, report,
+    text: `迁移：退役 ${retire} / 保留 ${keep} / 观察 ${observe} / 未判 ${unjudged}`
+      + (skipped ? ` / 跳过 ${skipped}（重复提交）` : '')
+      + (warn.length ? '\n⚠️ ' + warn.join('；') : '')
+      + (retire + keep + observe === 0 ? '（没有判据，先别切换；让主人抽 5 条）' : ''),
+  };
+}
+
+/**
+ * 合并两份思维库：按 id 并集，状态/置信取更强的，指标取 max。
+ * 用于：thinking.json 水合、多进程同时写。
+ */
+export function mergeThinking(base, incoming) {
+  const a = initThinking({ thinking: base ?? {} });
+  const b = initThinking({ thinking: incoming ?? {} });
+  const pick = (x, y) => {
+    if (!x) return y;
+    if (!y) return x;
+    // 关键：退役/降级要赢过旧 active，否则合并会把已退役的经验复活
+    const rank = { retired: 3, stale: 3, observed: 2, active: 1 };
+    const rx = rank[x.status] ?? 0;
+    const ry = rank[y.status] ?? 0;
+    if (rx !== ry) return rx > ry ? x : y;
+    const cx = Number(x.confidence ?? 0);
+    const cy = Number(y.confidence ?? 0);
+    if (cx !== cy) return cx > cy ? x : y;
+    return Number(x.at ?? 0) >= Number(y.at ?? 0) ? x : y;
+  };
+  const byId = (arr) => new Map((arr ?? []).filter((x) => x?.id).map((x) => [x.id, x]));
+  const exps = byId(a.experiences);
+  for (const [id, e] of byId(b.experiences)) exps.set(id, pick(exps.get(id), e));
+  const pris = byId(a.principles);
+  for (const [id, p] of byId(b.principles)) pris.set(id, pick(pris.get(id), p));
+
+  const metrics = { ...a.metrics };
+  for (const [k, v] of Object.entries(b.metrics)) {
+    if (typeof v === 'number') metrics[k] = Math.max(Number(metrics[k] ?? 0), v);
+    else if (v && typeof v === 'object' && k === 'lastTurn') {
+      metrics[k] = Number(v.at ?? 0) >= Number(metrics[k]?.at ?? 0) ? v : metrics[k];
+    }
+  }
+
+  const profile = { ...a.profile };
+  if (Number(b.profile?.seenAt ?? 0) >= Number(a.profile?.seenAt ?? 0) && b.profile?.model) {
+    profile.model = b.profile.model;
+    profile.seenAt = b.profile.seenAt;
+    profile.stale = Boolean(b.profile.stale);
+  }
+  profile.history = [...(a.profile?.history ?? []), ...(b.profile?.history ?? [])].slice(-50);
+
+  const coldA = a.coldStart ?? {};
+  const coldB = b.coldStart ?? {};
+  // 按生成时间取新的；没有时间才退回回答数（换卡后旧题不能复活）
+  const coldStart = Number(coldB.at ?? 0) !== Number(coldA.at ?? 0)
+    ? (Number(coldB.at ?? 0) > Number(coldA.at ?? 0) ? coldB : coldA)
+    : ((coldB.answers?.length ?? 0) >= (coldA.answers?.length ?? 0) && coldB.cardHash ? coldB : coldA);
+
+  return {
+    ...a, ...b,
+    v: 1,
+    experiences: [...exps.values()].sort((x, y) => Number(x.at ?? 0) - Number(y.at ?? 0)),
+    principles: [...pris.values()],
+    metrics,
+    profile,
+    coldStart,
+  };
+}
+
+/**
+ * 思维制衡模型的第一半：模型写完，先过一遍她的判断。
+ * 这是确定性规则命中，不是再调一个模型——不猜语义，只查可机器判的。
+ */
+export function reviewDraft(brain, { draft = '', scene = '' } = {}) {
+  const t = initThinking(brain);
+  const d = String(draft ?? '').trim();
+  if (!d) return { ok: false, verdict: 'empty', conflicts: [], rules: 0, text: '草稿是空的，没得审。' };
+
+  const rules = new Set();
+  for (const p of t.principles) if (p.status === 'active') rules.add(p.rule);
+  for (const e of t.experiences) if (e.status === 'active' && e.move) rules.add(e.move);
+
+  const conflicts = [];
+  const first = firstSentence(d);
+  for (const rule of rules) {
+    if (/别总结|说完就停/.test(rule) && SUMMARY_RE.test(d)) conflicts.push({ rule, why: '结尾在总结/升华' });
+    if (/别列点|口语/.test(rule) && BULLET_RE.test(d)) conflicts.push({ rule, why: '用了列点' });
+    if (/客服腔/.test(rule) && CUSTOMER_RE.test(d)) conflicts.push({ rule, why: '客服腔' });
+    if (/接情绪/.test(rule) && EMOTION_RE.test(scene) && !EMOTION_RE.test(first)) conflicts.push({ rule, why: '对方在情绪里，第一句没接' });
+    if (/说短一点/.test(rule) && d.length > 160) conflicts.push({ rule, why: '太长了（' + d.length + ' 字）' });
+  }
+
+  // 去重
+  const uniq = [];
+  const seen = new Set();
+  for (const c of conflicts) {
+    const k = c.rule + '|' + c.why;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    uniq.push(c);
+  }
+
+  if (!uniq.length) return { ok: true, verdict: 'pass', conflicts: [], rules: rules.size, text: '这版可以发：没撞到她的判断。' };
+  const suggestion = '按她的判断改：' + uniq.map((c) => c.rule + '（' + c.why + '）').join('；');
+  return { ok: false, verdict: 'revise', conflicts: uniq, rules: rules.size, suggestion, text: suggestion };
+}
+
+/**
+ * 思维自己的升级：不靠换模型，也不靠再训练。
+ * 每日跑一次：没被用到的经验慢慢降权，同类重新压原则，弱原则淘汰。
+ */
+export function evolveThinking(brain, { now = Date.now() } = {}) {
+  const t = initThinking(brain);
+  let decayed = 0;
+  for (const e of t.experiences) {
+    if (e.status !== 'active') continue;
+    const ageDays = Math.max(0, (now - Number(e.at ?? now)) / DAY);
+    if (ageDays < 30) continue;
+    const drop = Math.min(0.15, (ageDays / 365) * 0.1);
+    const next = Math.max(0.2, Number(e.confidence ?? 0.35) - drop);
+    if (next < Number(e.confidence ?? 0.35)) { e.confidence = Number(next.toFixed(3)); decayed += 1; }
+  }
+  consolidate(brain);
+  let retired = 0;
+  for (const p of t.principles) {
+    if (p.status === 'active' && Number(p.confidence ?? 0) < 0.35) { p.status = 'stale'; retired += 1; }
+  }
+  return { ok: true, decayed, retired, principles: t.principles.filter((p) => p.status === 'active').length };
+}
+
+/* ── 指标 ─────────────────────────────────────────────── */
+export function thinkingMetrics(brain) {
+  const t = initThinking(brain);
+  const m = t.metrics;
+  const active = t.experiences.filter((e) => e.status === 'active').length;
+  const principles = t.principles.filter((p) => p.status === 'active').length;
+  const coverage = m.turns ? Number((m.recorded / m.turns).toFixed(3)) : 0;
+  return {
+    ...m,
+    active,
+    principles,
+    assets: active + principles * 2,
+    coverage,
+    reuseRate: m.turns ? Number((m.reuse / m.turns).toFixed(3)) : 0,
+    editRate: m.turns ? Number((m.edits / m.turns).toFixed(3)) : 0,
+    degraded: m.turns >= 10 && coverage < 0.5,
+  };
+}
+
+export function thinkingSummary(brain) {
+  const t = initThinking(brain);
+  const m = thinkingMetrics(brain);
+  const lines = [
+    `经验 ${m.active} 条（累计生成 ${m.created}）· 模型 ${t.profile.model || '未登记'}${t.profile.stale ? '（待重新验证）' : ''}`,
+    `轮次 ${m.turns} · 学习覆盖率 ${(m.coverage * 100).toFixed(1)}% · 改写率 ${(m.editRate * 100).toFixed(1)}% · 复用率 ${(m.reuseRate * 100).toFixed(1)}%`,
+    `原则 ${m.principles} 条 · 思维资产 ${m.assets}`,
+  ];
+  if (m.degraded) lines.push('⚠️ 宿主大部分轮次没给草稿，她学不到东西（覆盖率 <50%）');
+  return lines.join('\n');
+}

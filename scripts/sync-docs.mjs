@@ -16,6 +16,8 @@ const selftest = Number((run('selftest.mjs').match(/通过 (\d+) 项/) || [])[1]
 const contract = Number((run('scripts/test-contract.mjs').match(/（(\d+)\/\d+）/) || [])[1] || 0);
 const serve = Number((run('scripts/test-serve.mjs').match(/通过 (\d+) 项/) || [])[1] || 0);
 const plugin = Number((run('scripts/test-dsh-plugin.mjs').match(/（(\d+)\/\d+）/) || [])[1] || 0);
+const llm = Number((run('scripts/test-llm.mjs').match(/(\d+)\/(\d+)/) || [])[1] || 0);
+const think = Number((run('scripts/test-thinking-deep.mjs').match(/(\d+)\/(\d+)/) || [])[1] || 0);
 const selfcheck = Number((run('scripts/selfcheck-brain.mjs').match(/通过 ✔（(\d+) 项）/) || [])[1] || 19);
 const core = fs.readdirSync('core').filter((f) => f.endsWith('.js')).length;
 const lib = fs.readdirSync('lib').filter((f) => f.endsWith('.mjs')).length;
@@ -33,4 +35,4 @@ s = s.replace(/selfcheck\s+\d+ 项/g, `selfcheck        ${selfcheck} 项`);
 s = s.replace(/## 三、版本线（[^）]*）/g, `## 三、版本线（1.9 → ${pkg.version}）`);
 fs.writeFileSync(p, s);
 
-console.log(`✔ OVERVIEW：v${pkg.version} · selftest ${selftest} · 契约 ${contract} · 边车测试 ${serve} · 插件 ${plugin} · ${core} core`);
+console.log(`✔ OVERVIEW：v${pkg.version} · selftest ${selftest} · 契约 ${contract} · 边车 ${serve} · 插件 ${plugin} · 模型 ${llm} · 思维 ${think} · ${core} core`);

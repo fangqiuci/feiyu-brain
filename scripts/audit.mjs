@@ -93,6 +93,10 @@ for (const m of readme.matchAll(/(\d+)\s*个\*?\*?工具/g)) {
 
   const MIN = {
   feiyu_starmap: { action: 'status' },
+  feiyu_coldstart: { action: 'questions' },
+  feiyu_think: { text: '在吗' },
+  feiyu_learn: { draft: '听着就累。总之早点睡。', final: '听着就累。谁惹的？', scene: '老爹说累' },
+  feiyu_migrate: { action: 'status' },
     feiyu_status: {}, feiyu_wake: {}, feiyu_observe: { text: '今天被夸了' }, feiyu_tick: {},
     feiyu_feel: { text: '被骂了', valence: -0.8 }, feiyu_capability: { action: 'list' },
     feiyu_intent: { text: '在吗' }, feiyu_plan: { action: 'start', goal: '刷会儿抖音' },

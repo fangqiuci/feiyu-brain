@@ -172,6 +172,36 @@ export function appBucket(memory, app) {
  * @param {number} [item.reaction] 她的反应，-1 ~ 1
  * @param {number} [item.minutes]  这次待了多久
  */
+/**
+ * 记一次"她做过什么"：回复、评论、点赞、私聊。
+ * 只记看过不记回过，等于她只记得刷过什么、不记得跟谁说过话。
+ */
+export function recordInteraction(memory, app, item = {}) {
+  const at = Number(item.at ?? Date.now());
+  const entry = {
+    at,
+    app: String(app ?? item.app ?? '').slice(0, 30),
+    action: String(item.action ?? 'reply').slice(0, 20),
+    target: String(item.target ?? item.who ?? item.to ?? '').slice(0, 40),
+    targetId: String(item.targetId ?? item.toId ?? '').slice(0, 80),
+    text: String(item.text ?? '').slice(0, 200),
+    replyTo: String(item.replyTo ?? '').slice(0, 120),
+  };
+  memory.interactions = Array.isArray(memory.interactions) ? memory.interactions : [];
+  // 同一个人同一句话，一分钟内不重复记
+  const dup = memory.interactions.find((x) => x.at && Math.abs(at - x.at) < 60000 && x.target === entry.target && x.text === entry.text && x.action === entry.action);
+  if (dup) return dup;
+  memory.interactions.push(entry);
+  if (memory.interactions.length > 200) memory.interactions.splice(0, memory.interactions.length - 200);
+  return entry;
+}
+
+/** 最近回过谁（新的在前） */
+export function recentInteractions(memory, { limit = 5, who = '' } = {}) {
+  const list = (memory?.interactions ?? []).filter((x) => !who || x.target === who);
+  return list.slice(-limit).reverse();
+}
+
 export function recordSeen(memory, app, item = {}) {
   const b = appBucket(memory, app);
   if (!b) return null;

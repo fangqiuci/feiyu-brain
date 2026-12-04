@@ -1,8 +1,240 @@
 # 更新日志
 
-从 1.6.0 到 2.9.9。
+从 1.6.0 到 3.0.0。
 
 ---
+
+## 3.0.0（2026-12-04）
+
+**思维层：她怎么想，从真实交互里长出来。**
+
+公式落地：
+
+```
+最新思维 = 当前模型 + 之前的经验 + 新模型评估 − 重复 − 冲突 + 持续学习
+```
+
+### ① 学习闭环：草稿 → 终稿的差
+
+宿主每轮交回两样东西：
+
+```
+draft  模型按人设先写的
+final  真正发出去的（可能被主人改过）
+```
+
+脑子只做一件事：对比这两个。**一样就不产生经验；不一样才抽一条。**
+
+抽出来的经验长这样：
+
+```
+情境：对方说累
+做法：说完就停，别总结
+反例：结尾升华 / 客服腔
+置信：0.35（同类再出现会升）
+```
+
+这意味着：**经验只能从真实交互里长，不是预设题库。**
+
+### ② 冷启动：从人设卡的矛盾点出题
+
+新鱼没有历史，但不给固定题。
+从卡里的矛盾（嘴硬×心软 / 好奇×社恐 / 直接×怕伤人）生成两难：
+
+```
+「嘴上不认，心里已经软了」→ 让她以本人身份回一句 → 记下倾向（置信 0.3）
+```
+
+**换一张卡，题就全变。**
+
+### ③ 唤醒里多一节【她的思维】
+
+```
+【她的思维】
+· 第一句先接情绪（别上来就讲道理）
+· 说完就停，别总结
+```
+
+场景对得上就优先给场景；对不上给置信度最高的两条（默认原则）。
+有经验才出现，没有时与 2.9.9 完全一致。
+
+### ④ 换模型：回放她自己的历史，不是考试
+
+```
+model 名变了 → 剖面标记 stale，唤醒出现【换模型了】
+feiyu_migrate action=plan   → 拿她自己的 30 条旧案例
+宿主用新模型重答这些案例
+action=submit               → 自动判定：
+   新模型本来就会 → 退役（去掉重复）
+   新模型不会     → 保留并加权（她的资产）
+   不确定         → 观察
+```
+
+### ⑤ 六个智力指标（可以画曲线）
+
+```
+轮次 / 改写率 / 复用率 / 追问率 / 经验数 / 退役数
+```
+
+### 新增接口
+
+```
+feiyu_think    这一轮该带哪几条经验（只读）
+feiyu_learn    草稿 + 终稿 → 抽经验
+feiyu_migrate  换模型：plan / submit / status
+POST /think  POST /learn  POST /think/migrate
+```
+
+### 3.1 再做
+
+```
+经验合并成原则、原则长出观点、自动压缩
+```
+
+### ⑧ 模型适配层（3.0.0）
+
+脑子不绑定任何一家模型。新增 `lib/llm/` 与 `lib/chat.mjs`：
+
+```
+openai   ChatGPT / 任意 OpenAI 兼容端点（vLLM、Ollama、LocalAI、自建网关）
+claude   Anthropic Messages
+gemini   Google generateContent
+qwen     通义千问（DashScope 兼容模式）
+anshun   安顺自研（OpenAI 兼容预设，baseUrl 必填）
+generic  自定义 JSON 模板 + 响应路径
+```
+
+**三种入口**：`npx feiyu ask`、`POST /chat`、`import { chat } from feiyu-brain/lib`。
+`chat()` 自动注入唤醒（含【她的思维】），模型名变化自动标 stale；宿主改过原话时传 `final` 触发学习。
+
+### ⑨ 市场清单
+
+- DSH 市场 PR 已提（`market/fangqiuci__feiyu-brain.yml`）
+- 通用市场清单：`market/feiyu-brain.market.json`（安顺市场按字段映射即可）
+
+### ⑩ 安顺（大肥鱼桌面版）
+
+下载页是桌面程序（含本地视觉 Qwen3-VL-4B，端口 8201），不是接口文档。
+`anshun` 适配器按 OpenAI 兼容预设，**baseUrl 必须显式填**（8201 是视觉服务，聊天接口以他们给的为准）；
+若他们给自定义 JSON，用 `generic` 模板接。需要他们提供三样：聊天 URL、请求体格式、响应文字位置。
+
+
+### ⑪ AstrBot 适配器
+
+**评论区的报错是装错了包**：AstrBot 只认 `metadata.yaml + main.py`，不认 Node 的 `feiyu-brain-main.zip`。
+
+新增 `integrations/astrbot/`：
+
+```
+metadata.yaml / main.py / _conf_schema.json / README.md
+npm run pack:astrbot → dist/astrbot_plugin_feiyu_brain.zip
+```
+
+行为：每轮调用前 `POST /observe` + `POST /wake`，把【此刻的她】+【她的思维】追加进 `req.system_prompt`；
+提供 `/feiyu`、`/feiyu think` 和 `feiyu_remember` 工具。脑子本体仍是独立进程（`npx feiyu serve`）。
+
+**校验**：metadata 字段、Python 语法、AstrBot 接口、zip 根目录结构（`npm run check:astrbot`）。
+
+
+### ⑫ 安顺「大肥鱼」源码级对接
+
+读了他们的代码包（`大肥鱼-除模型-代码.zip`）后确认：
+
+```
+他们 = DSH 运行时 + dafeiyu 插件（id: fish-soul）+ 本地 medium-engine 回复模型
+本地模型：http://127.0.0.1:8200/v1 · model: mai_replier_9b_v3 · apiKey 可空
+8201 是视觉服务，不是聊天接口
+```
+
+- `provider=anshun` 的默认地址改成 `http://127.0.0.1:8200/v1`，默认模型 `mai_replier_9b_v3`
+- 新增 `docs/ANSHUN.md`：三种接法（插件旁挂 / 模型层 / 深度注入）与风险清单
+- 新增 `integrations/dafeiyu/`：profile bundles 配置、cordis 挂载示例
+
+**插件旁挂**：把 tgz 放进 `data/profiles/work/`，bundles 加 `feiyu-brain`，重启即多 20 个工具。
+**深度注入**：要在他们 prompt 组装处加一行 `wakeLine(...)`，需他们同意（旁挂不会自动改主链）。
+
+
+### ⑭ 预发布测试修复（12-04）
+
+- **P1** `feiyu_status` 的思维行作用域写错（`b.id`，该作用域只有 `id`）→ 六指标被 catch 吞掉；改回 `id`，并加回归断言。
+- **P1** 冷启动没有入口 → 新增 `feiyu_coldstart`（questions / submit），`feiyu_think` 无经验时也直接给冷启动题；边车新增 `POST /coldstart`。
+- **P2** `migrate submit` 的非法 verdict / 未知 id / 非法 answer 现在会计数并写进返回文案；`answers/verdicts/signals` 非数组直接报错给样例。
+- **P2** 冷启动 `answers` 传字符串数组会明确报错，并给出 `[{"scene":"...","answer":"..."}]` 样例。
+- **P3** 坏档自愈回写主档已有测试覆盖（`单坏档：wake 之后磁盘已修复`）；这次重新确认通过。
+
+工具 21（kernel 20 / full 21）· 协议路由 29 + 面板。
+
+
+### ⑮ 软件活动预设（3.0.0）
+
+宿主只注册抖音时，motivation 只会产出"刷抖音"念头。新增 `core/activities.js` 与 `feiyu_capability action=preset`：
+
+```
+preset apps=leisure → bilibili / xiaohongshu / zhihu / weibo / music / book / game
+preset apps=all     → 加 douyin / kuaishou / browser / tieba
+preset apps=bilibili,zhihu,music → 点名
+```
+
+**只注册念头，不冒充手**：宿主必须真能打开对应软件，否则她只会想、做不了。
+
+
+### ⑯ 思维与模型同级（架构修正）
+
+**思维不写进人设卡。**卡给模型身份；模型提供生成；思维是独立判断层，和模型同级、相互制衡。
+
+```
+冲突规则：身份 > 判断 > 模型惯性
+```
+
+- 新增 `wakeParts()`：身份块和判断块分开返回；`/chat` 把判断作为**并排 system 块**放在最后，而不是塞进人设段。
+- 新增 `reviewDraft()` / `feiyu_think draft=...` / `POST /think {draft}`：模型草稿先过她的判断，返回 pass / revise + 冲突；只提示，不替宿主改。
+- 模型的反制沿用 learn（草稿≠终稿）与 migrate（换模型回放）——判断不是不可挑战的。
+
+
+### ⑰ 思维是思考本身，不是审稿闸（修正）
+
+上一版把思维做成"模型写完再检查"的判断层，仍然在模型外面。改成：
+
+```
+身份块 + 思考块 一起进入生成
+思考块明确写：这不是发出去之后再检查的规则，而是你此刻思考的一部分
+→ 最终输出 = 带着思维一起想出来的那句话
+```
+
+- `thinkingSection(..., { framing: true })`：唤醒/think 都带这句。
+- `/chat` 不再默认 review；`review` 改成可选自检（宿主明确要才调）。
+- `feiyu_think draft` / `POST /think {draft}` 保留，但降级为"可选自检"，不是架构主路径。
+
+
+### ⑱ 思维 1:1，且自己升级
+
+- 注入文案明确：模型能力和她的思维各占一半（1:1），同级，不是外挂检查。
+- 新增 `evolveThinking()`：每日结算时旧经验降权、同类重压原则、弱原则淘汰——思维不换模型也能持续升级。
+- 文档补"思维从哪来"闭环：出生种子 → 每轮差分 → 压原则 → 每日演化 → 换模型回放。
+
+
+### ⑲ 主动发起 + 交互记忆
+
+- 新增 `core/initiative.js`：从主人/恩情/印象/最近聊过的人里挑一个，产生"想找谁说话"的念头；
+  有 `send_message` 才有手，没有也照样想（`feiyu_pulse action=initiate` / `POST /pulse {action:"initiate"}`）。
+- 新增交互记忆：`memory.interactions`，回复/评论/私聊记下"回了谁、说了什么"，唤醒里出现【回过谁】；
+  `execAction` 成功执行 reply/comment/send 时自动记，宿主也可调 `recordAppAction`。
+
+
+### ⑳ 并发学习与分支
+
+- **并发学习不再丢**：learnTurn 写 	hinking.json 时按本次增量合并 counters，并按 id 并集合并经验；10 进程 ×20 轮实测 200/200。
+- **同场景相反做法保留**：同一规则、不同说法存进 ariants，唤醒显示「两种都行」；不再被合并抹平。
+- **自愈回写**：坏主档 + 好备份后，wake 即写回可解析主档（新增断言）。
+
+
+### ㉑ API 边界与维护闸门
+
+- 新增 `lib/api.mjs`：217 个导出按 13 个域分组，`feiyu-brain/api` 可用 `api.thinking.*`。
+- 新增 `scripts/check-api.mjs`：未分组 / 重复 / 不存在 / undefined 直接失败；`--write` 生成 `docs/API.md`。
+- `npm run audit`、`npm run verify`、`scripts/release.mjs` 都会跑 API 边界检查。
+- 新增 `docs/ARCHITECTURE.md`：五层结构、数据流、存储布局、测试与发版地图。
+
 
 ## 2.9.9（2026-12-03）
 

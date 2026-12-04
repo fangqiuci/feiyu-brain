@@ -39,8 +39,9 @@ function sha256(file) {
 // 打包前先过 audit：红的包不许发出去
 try {
   execFileSync(process.execPath, [path.join(HERE, 'scripts', 'audit.mjs')], { stdio: 'inherit' });
+  execFileSync(process.execPath, [path.join(HERE, 'scripts', 'check-api.mjs')], { stdio: 'inherit' });
 } catch {
-  console.error('✘ audit 没过，停止打包');
+  console.error('✘ audit / API 边界没过，停止打包');
   process.exit(1);
 }
 
@@ -120,6 +121,16 @@ const manifest = {
 fs.writeFileSync(path.join(DIST, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
 
 try { fs.rmSync(staging, { recursive: true, force: true }); } catch {}
+
+// 顺带打 AstrBot 插件包（失败不挡 npm 包）
+try {
+  execFileSync(process.execPath, [path.join(HERE, 'scripts', 'pack-astrbot.mjs')], { stdio: 'inherit' });
+} catch { /* 忽略 */ }
+
+// 顺带打大肥鱼旁挂安装包
+try {
+  execFileSync(process.execPath, [path.join(HERE, 'scripts', 'pack-dafeiyu.mjs')], { stdio: 'inherit' });
+} catch { /* 忽略 */ }
 
 console.log('');
 console.log(`✔ ${path.basename(out)}`);

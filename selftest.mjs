@@ -1876,6 +1876,134 @@ t('未知 CLI 命令非零退出（不再是 0）', () => {
   assert.notEqual(status, 0, '未知命令退出码是 0');
 });
 
+
+console.log('\n── 思维层（3.0.0）──');
+
+t('同类经验压成原则，唤醒优先给原则', () => {
+  const id = 'pr_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是阿鱼。', cardName: '阿鱼' });
+  const cases = [
+    { draft: '总之早点睡，希望能帮到你。', final: '谁惹的？', scene: '老爹说累' },
+    { draft: '总之别想太多，希望能帮到你。', final: '咋了？', scene: '朋友说难受' },
+    { draft: '总之会好的，希望你能开心。', final: '说吧。', scene: '同事说烦' },
+  ];
+  for (const c of cases) brain.learnTurn(id, c);
+  const th = brain.thinkingOf(id);
+  assert.equal(th.metrics.principles, 1, '没压成原则');
+  assert.ok(th.metrics.assets >= 5, '思维资产不对：' + th.metrics.assets);
+  const w = brain.wakeLine(id, { who: 'p', text: '今天累死了' });
+  assert.ok(w.includes('说完就停'), '唤醒里没有原则');
+});
+
+
+t('草稿和终稿不一样就会长经验，一样就不长', () => {
+  const id = 'th_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'th-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是阿鱼。\n- 我嘴硬', cardName: '阿鱼' });
+  const a = brain.learnTurn(id, { draft: '听着累。总之早点睡，希望能帮到你。', final: '听着累。谁惹的？', scene: '老爹说累', model: 'V4.1' });
+  assert.equal(a.saved, true);
+  const b = brain.learnTurn(id, { draft: '在', final: '在', scene: '打招呼' });
+  assert.equal(b.saved, false);
+  assert.ok(brain.thinkingOf(id).experiences.length >= 1);
+});
+
+t('思维经验会进唤醒，模型变了会提示', () => {
+  const id = 'th2_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'th2-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是阿鱼。\n- 我嘴硬', cardName: '阿鱼' });
+  brain.learnTurn(id, { draft: '听着累。总之早点睡。', final: '听着累。谁惹的？', scene: '老爹说今天累死了', model: 'V4.1' });
+  const w1 = brain.wakeLine(id, { who: '老爹', text: '今天累死了' }, { model: 'V4.1' });
+  assert.ok(w1.includes('【她的思维】'), '唤醒里没有思维段');
+  brain.wakeLine(id, { who: '老爹', text: '在吗' }, { model: 'V5.0' });
+  const w2 = brain.wakeLine(id, { who: '老爹', text: '在吗' }, { model: 'V5.0' });
+  assert.ok(w2.includes('【换模型了】'), '没提示换模型');
+});
+
+t('冷启动从人设卡派生两难，不是固定题库', () => {
+  const id = 'th3_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'th3-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是阿鱼。\n- 我嘴硬\n- 我有点心软', cardName: '阿鱼' });
+  const cs = brain.coldStartFor(id);
+  assert.ok(cs.dilemmas.length >= 1, '没有两难');
+  assert.ok(/嘴硬|心软|软/.test(cs.dilemmas[0].ask + cs.dilemmas[0].scene), '两难跟卡无关：' + cs.dilemmas[0].ask);
+  const ab = brain.absorbColdStartFor(id, { model: 'V4.1', answers: cs.dilemmas.map((d) => ({ scene: d.scene, answer: '我不知道，但你先别急。' })) });
+  assert.equal(ab.added, cs.dilemmas.length);
+});
+
+t('迁移：新模型本来就会的会退役，留下的保留', () => {
+  const id = 'th4_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'th4-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  brain.learnTurn(id, { draft: '总之早点睡，希望能帮到你。', final: '谁惹的？', scene: '对方说累', model: 'V4.1' });
+  const plan = brain.migrateFor(id, { action: 'plan' });
+  assert.ok(plan.cases.length >= 1);
+  const sub = brain.migrateFor(id, {
+    action: 'submit',
+    model: 'V5.0',
+    answers: plan.cases.map((c) => ({ id: c.id, answer: c.herMove })),
+    verdicts: plan.cases.map((c) => ({ id: c.id, verdict: 'same' })),
+  });
+  assert.ok(sub.retire >= 1, '主人判 same 的没退役');
+  // 没有判据时不能自己退役
+  const id2 = 'th5_' + Date.now().toString(36);
+  const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), 'th5-'));
+  brain.configure({ dataDir: tmp2 });
+  brain.createBrain({ id: id2, dataDir: tmp2, cardText: '你是鱼。', cardName: '鱼' });
+  brain.learnTurn(id2, { draft: '总之早点睡，希望能帮到你。', final: '谁惹的？', scene: '对方说累', model: 'V4.1' });
+  const p2 = brain.migrateFor(id2, { action: 'plan' });
+  const s2 = brain.migrateFor(id2, { action: 'submit', model: 'V5.0', answers: p2.cases.map((c) => ({ id: c.id, answer: '完全不一样的一句' })) });
+  assert.equal(s2.retire, 0, '没判据也退役了');
+  assert.ok(s2.unjudged >= 1, '没标 unjudged');
+});
+
+
+t('三态：没草稿不假装学过，覆盖率会算出来', () => {
+  const id = 'ts_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ts-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  const a = brain.learnTurn(id, { final: '好' });
+  const b = brain.learnTurn(id, { draft: '好', final: '好' });
+  const c = brain.learnTurn(id, { draft: '总之早点睡。', final: '谁惹的？', scene: '对方说累' });
+  assert.equal(a.status, 'skipped_no_draft');
+  assert.equal(b.status, 'skipped_identical');
+  assert.equal(c.status, 'recorded');
+  const m = brain.thinkingOf(id).metrics;
+  assert.ok(m.noDraft >= 1 && m.identical >= 1 && m.recorded >= 1);
+  assert.ok(m.coverage > 0 && m.coverage < 1, '覆盖率 ' + m.coverage);
+});
+
+t('思维库双写：thinking.json 坏了还能从脑里恢复', () => {
+  const id = 'tw_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tw-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是鱼。', cardName: '鱼' });
+  brain.learnTurn(id, { draft: '总之早点睡，希望能帮到你。', final: '谁惹的？', scene: '对方说累' });
+  const file = path.join(tmp, 'brains', id, 'thinking.json');
+  assert.ok(fs.existsSync(file), '没有落 thinking.json');
+  fs.writeFileSync(file, '{坏', 'utf8');
+  brain.forgetCache(id);
+  assert.ok(brain.thinkingOf(id).experiences.length >= 1, '坏档后镜像也没了');
+});
+
+t('冷启动两难会固化：同卡不重出，换卡才重出', () => {
+  const id = 'tc_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是阿鱼。\n- 我嘴硬\n- 我有点心软', cardName: '阿鱼' });
+  const c1 = brain.coldStartFor(id);
+  const c2 = brain.coldStartFor(id);
+  assert.equal(c1.cached, false);
+  assert.equal(c2.cached, true);
+  assert.deepEqual(c1.dilemmas, c2.dilemmas);
+});
+
 console.log(`\n${'─'.repeat(40)}`);
 console.log(`通过 ${pass} 项，失败 ${fails.length} 项`);
 if (fails.length) {

@@ -166,6 +166,41 @@ try {
   else ok('并发开图：6 进程 → 3/6（名额真互斥）');
 } catch (e) { bad('并发开图：' + e.message); }
 
+/* 思维层：学一轮 → 进唤醒 → 换模型 → 迁移 */
+try {
+  const Brain = await import('file:///' + path.join(PKG, 'index.js').replace(/\\/g, '/'));
+  Brain.configure({ dataDir });
+  const firstLearn = await call('feiyu_learn', {
+    id: 'sim',
+    draft: '听着就累。总之你要早点睡，记得多喝水，希望能帮到你。',
+    final: '听着就累。谁惹的？',
+    scene: '老爹说今天累死了',
+    model: 'V4.1',
+  });
+  if (!firstLearn.ok) bad('learn 失败：' + String(firstLearn.text).slice(0, 80));
+  const th = await call('feiyu_think', { id: 'sim', text: '今天累死了' });
+  if (!th.text || th.text === '（还没有长出自己的经验）') bad('think 没拿到经验');
+  const w = await call('feiyu_wake', { id: 'sim', who: '老爹', text: '今天累死了', model: 'V4.1' });
+  if (!String(w.text).includes('【她的思维】')) bad('唤醒里没有思维段');
+  const w2 = await call('feiyu_wake', { id: 'sim', who: '老爹', text: '在吗', model: 'V5.0' });
+  if (!String(w2.text).includes('【换模型了】')) bad('换模型没提示');
+  const plan = await call('feiyu_migrate', { id: 'sim', action: 'plan' });
+  if (!Array.isArray(plan.cases) || !plan.cases.length) bad('迁移没有可回放案例');
+  const sub = await call('feiyu_migrate', { id: 'sim', action: 'submit', model: 'V5.0', answers: plan.cases.map((c) => ({ id: c.id, answer: c.herMove })) });
+  if (!sub.ok) bad('迁移 submit 失败');
+  const status = await call('feiyu_migrate', { id: 'sim', action: 'status' });
+  if (!status.metrics || typeof status.metrics.turns !== 'number') bad('迁移 status 缺指标');
+  // 三态 + 双写（真实安装包里也要成立）
+  const nd = await call('feiyu_learn', { id: 'sim', final: '只有终稿' });
+  if (nd.status !== 'skipped_no_draft') bad('没草稿时状态不对：' + nd.status);
+  const tf = path.join(dataDir, 'brains', 'sim', 'thinking.json');
+  if (!fs.existsSync(tf)) bad('没有落 thinking.json');
+  fs.writeFileSync(tf, '{坏', 'utf8');
+  const st2 = await call('feiyu_migrate', { id: 'sim', action: 'status' });
+  if (!st2.metrics || !(st2.metrics.turns >= 1)) bad('thinking.json 坏了之后镜像也没了');
+  ok('思维层：learn → wake → 换模型 → 迁移（' + sub.text + '）；三态 + 双写也过');
+} catch (e) { bad('思维层：' + e.message); }
+
 /* 安装包默认数据目录：必须在用户目录下，且不在包内 */
 try {
   const fakeHome = path.join(HOME, 'home');

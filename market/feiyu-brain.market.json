@@ -1,0 +1,27 @@
+{
+  "$schema": "https://raw.githubusercontent.com/fangqiuci/feiyu-brain/main/market/market.schema.json",
+  "id": "feiyu-brain",
+  "name": "feiyu-brain · 大肥鱼大脑",
+  "version": "3.0.0",
+  "summary": "平台无关的认知内核：记忆、情绪、人格、关系、思维层，可接任意模型与任意宿主。",
+  "homepage": "https://github.com/fangqiuci/feiyu-brain",
+  "download": "https://registry.npmjs.org/feiyu-brain/-/feiyu-brain-3.0.0.tgz",
+  "license": "MIT",
+  "runtime": { "node": ">=20", "dependencies": [] },
+  "entry": {
+    "type": "http",
+    "defaultPort": 7788,
+    "health": "/health",
+    "routes": ["/wake", "/chat", "/learn", "/think", "/adapters", "/status"]
+  },
+  "providers": ["openai", "claude", "gemini", "qwen", "anshun", "generic"],
+  "permissions": {
+    "network": ["127.0.0.1", "api.openai.com", "api.anthropic.com", "generativelanguage.googleapis.com", "dashscope.aliyuncs.com"],
+    "fs": ["data"]
+  },
+  "install": {
+    "npm": "npm i feiyu-brain",
+    "plugin": "dsh plugin add feiyu-brain"
+  },
+  "tags": ["brain", "persona", "memory", "thinking", "llm", "adapter"]
+}

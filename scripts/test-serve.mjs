@@ -1,4 +1,4 @@
-// 边车 24 条路由，每条至少打一次。
+// 边车 30 条路由，每条至少打一次。
 //
 //   node scripts/test-serve.mjs
 
@@ -80,6 +80,29 @@ await t('GET /stuck', async () => {
   if (r.status >= 500) throw new Error('5xx');
   if (!('stuck' in (r.body || {}))) throw new Error('没有 stuck 字段');
 });
+await t('POST /coldstart（出题 / 交答案）', async () => {
+  const q = await post('/coldstart', { id: 'default', action: 'questions' });
+  if (!Array.isArray(q.body?.dilemmas) || !q.body.dilemmas.length) throw new Error('没出题');
+  const bad = await post('/coldstart', { id: 'default', action: 'submit', answers: ['嗯'] });
+  if (bad.body?.ok !== false) throw new Error('字符串数组没被拒');
+  const good = await post('/coldstart', { id: 'default', action: 'submit', answers: q.body.dilemmas.map((d) => ({ scene: d.scene, answer: '不知道。' })) });
+  if (!good.body?.ok) throw new Error('合法答案没吸收');
+});
+
+await t('POST /think /learn /migrate（思维层）', async () => {
+  const th = await post('/think', { id: 'default', text: '今天累死了' });
+  if (!th.body?.ok) throw new Error('think 失败');
+  const l = await post('/learn', { id: 'default', draft: '听着就累。总之早点睡，希望能帮到你。', final: '听着就累。谁惹的？', scene: '老爹说累', model: 'V4.1' });
+  if (!l.body?.ok || l.body.saved !== true) throw new Error('learn 没记下经验：' + JSON.stringify(l.body).slice(0, 100));
+  const c = await post('/learn', { id: 'default', term: '光合作用', definition: '植物用光把二氧化碳和水变成养分', why: '解释植物为什么需要光' });
+  if (!c.body?.ok || c.body?.concept?.term !== '光合作用') throw new Error('概念没记住：' + JSON.stringify(c.body).slice(0, 100));
+  const w = await post('/wake', { id: 'default', who: '老爹', text: '今天累死了', model: 'V4.1' });
+  if (!String(w.body?.text ?? '').includes('【她的思维】')) throw new Error('唤醒里没有思维段');
+  const plan = await post('/think/migrate', { id: 'default', action: 'plan' });
+  if (!Array.isArray(plan.body?.cases)) throw new Error('迁移 plan 失败');
+  const sub = await post('/think/migrate', { id: 'default', action: 'submit', model: 'V5.0', answers: plan.body.cases.map((c) => ({ id: c.id, answer: c.herMove })) });
+  if (!sub.body?.ok) throw new Error('迁移 submit 失败');
+});
 await t('POST /starmap（status / open）', async () => {
   const st = await post('/starmap', { id: 'default', action: 'status' });
   if (!st.body || st.body.ok !== true) throw new Error('status 失败');
@@ -107,6 +130,10 @@ await t('超大请求体返回 413，且服务还活着', async () => {
   if (r.status !== 413) throw new Error('状态 ' + r.status);
   const h = await fetch(base + '/health');
   if (!h.ok) throw new Error('413 之后服务死了');
+});
+await t('GET /adapters（模型清单）', async () => {
+  const r = await get('/adapters');
+  if (!Array.isArray(r.body?.providers) || r.body.providers.length < 6) throw new Error('适配器清单不对');
 });
 await t('POST /trial', async () => { const r = await post('/trial', { id: 'default', kind: 'video', app: 'douyin', ok: true }); if (!r.body?.ok) throw new Error('失败'); });
 await t('POST /intent', async () => { const r = await post('/intent', { id: 'default', who: '阿肥', text: '在吗' }); if (!r.body || typeof r.body !== 'object') throw new Error('空'); });
@@ -137,5 +164,5 @@ s.close?.();
 console.log(`\n${'─'.repeat(40)}`);
 console.log(`通过 ${pass} 项，失败 ${fails.length} 项`);
 if (fails.length) { fails.forEach((f) => console.log('  ✘ ' + f)); process.exit(1); }
-console.log('边车 24 条路由可用 ✔（23 协议 + 面板）');
+console.log('边车 30 条路由可用 ✔（29 协议 + 面板）');
 process.exit(0);

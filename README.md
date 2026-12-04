@@ -1,6 +1,7 @@
 # feiyu-brain · 大肥鱼的大脑
 
-> **人设是根，其余都是长出来的。**
+> **人设是身份，思维和模型同级。**
+> 卡决定她是谁；怎么想，来自经历，和模型一起进入思考。
 
 > ⚠️ **人格卡必须由用户自己写。**
 > 这个包**不生成卡、不代写卡、不猜你想让她是什么样**——它只负责把卡装进来、按卡运行、让卡随经历慢慢变。
@@ -65,8 +66,8 @@ Node ≥ 20。零依赖。
 **① 默认只给脑子，不给手。**
 
 ```
-kernel（默认）16 个工具：不碰你的设备
-full            17 个：多一个 feiyu_app（开程序、截屏）
+kernel（默认）20 个工具：不碰你的设备
+full            21 个：多一个 feiyu_app（开程序、截屏）
 ```
 
 要手就写 `mode: 'full'`。**这不是缺功能，是 1.7 起的分工。**
@@ -82,6 +83,34 @@ full            17 个：多一个 feiyu_app（开程序、截屏）
 把 A 的 `years/` 拷给 B，B 不会想起 A 的事。
 
 ---
+
+### 她会自己找你说话
+
+心跳会自己冒出"想找谁聊两句"，不需要用户先开口。
+
+```js
+feiyu_pulse({ action: 'initiate' })
+// → 想找老爹：好久没跟他说话了（没有手，只能想）
+```
+
+- 有 `send_message` 这类能力：`hasHand: true`，宿主可以发
+- 没有：念头照样冒出来，只是停在"想"
+- **用户可以不回，但鱼不能不发起**：念头会攒、会记着
+
+### 让她想的不止抖音
+
+脑子只认识宿主注册过的软件。宿主只注册了抖音，她就只会想刷抖音——这不是脑子笨，是只有一只手。
+
+一次注册一组常见软件：
+
+```js
+feiyu_capability({ action: 'preset', apps: 'leisure' })
+// → bilibili / xiaohongshu / zhihu / weibo / music / book / game
+// 也可以用 all，或点名：apps: 'bilibili,zhihu,music'
+```
+
+**注册的是"念头"，执行仍由宿主：** 宿主得真能打开 B站/知乎，不然她只会想、手接不上。
+HTTP 同样：`POST /capability {"action":"preset","apps":"leisure"}`。
 
 ## 她有多少自主权
 
@@ -117,8 +146,8 @@ feiyu_capability({ action:'add', name:'send_message', description:'往会话发�
 
 | 模式 | 谁用 | 注册什么 | 会不会碰你的设备 |
 |---|---|---|---|
-| **kernel**（默认） | 已有完整 bot（aurorabot / fish-soul / 自己的） | 16 个：状态 / 记忆 / 意图 / 计划 | **不碰** |
-| **full** | 自己没有 bot，想开箱就能动 | 17 个：多一个 `feiyu_app`（开程序、截屏） | 会，但危险动作要批准 |
+| **kernel**（默认） | 已有完整 bot（aurorabot / fish-soul / 自己的） | 20 个：状态 / 记忆 / 思维 / 意图 / 计划 | **不碰** |
+| **full** | 自己没有 bot，想开箱就能动 | 21 个：多一个 `feiyu_app`（开程序、截屏） | 会，但危险动作要批准 |
 
 ```js
 dsh.plugin('feiyu-brain', { mode: 'full' })   // 想要那只手才开
@@ -128,7 +157,7 @@ dsh.plugin('feiyu-brain', { mode: 'full' })   // 想要那只手才开
 
 ---
 
-插件形态默认注册 **16 个**工具（`mode:'full'` 时 17 个）。
+插件形态默认注册 **20 个**工具（`mode:'full'` 时 21 个）。
 
 | 工具 | 干什么 | 模式 |
 |---|---|---|
@@ -144,6 +173,10 @@ dsh.plugin('feiyu-brain', { mode: 'full' })   // 想要那只手才开
 | `feiyu_emotion` | **情绪与人格的细节**：why 为什么烦 / toward 对谁什么感觉 / baseline 底色 / reappraise 重评 / comfort 哄 / grudge 记着谁的账 / forgive 放下 / inbox 要问你的 / ask / answer / pending / settle / retort 怎么回 / outcome 记结果 | both |
 | `feiyu_pulse` | **心跳**：让她自己冒出念头（每 10 分钟调一次即可） | both |
 | `feiyu_mind` | **她心里挂着的事**：期待（到期没兑现＝落空）、惦记（主动开口的理由） | both |
+| `feiyu_coldstart` | 冷启动：从卡出两难 / 交答案 | both |
+| `feiyu_think` | 这一轮该带哪几条思维经验（只读） | both |
+| `feiyu_learn` | 学一轮：草稿 + 终稿 → 抽一条经验 | both |
+| `feiyu_migrate` | 换模型：回放旧案例，去重/保留/观察 | both |
 | `feiyu_starmap` | 星图彩蛋（open 开图 / status 看还剩几次，三次用完永久销毁） | both |
 | `feiyu_lint` | 卡体检：哪几行会变成"她是谁"，哪几行像操作手册该拆出去 | both |
 | `feiyu_snapshot` | 存档 / 回滚 / 列快照 | both |
@@ -204,6 +237,10 @@ print(r['text'])
 | GET | `/` `/health` `/status` `/version` `/identity` `/verify` `/stuck` |
 | POST | `/init` `/wake` `/observe` `/feel` `/say` `/diary` `/migrate` `/snapshot` |
 | POST | `/pulse` `/mind` `/capability` `/trial` `/intent` `/plan` `/starmap` |
+| POST | `/think` `/learn` `/think/migrate`（思维层） |
+| GET | `/adapters`（能接哪些模型） |
+| POST | `/chat`（脑 + 模型，任何语言都能接） |
+| POST | `/coldstart`（冷启动出题 / 交答案） |
 | POST | `/emotion`（why / toward / baseline / reappraise / comfort / grudge / forgive / inbox / answer / pending / settle / retort / outcome） |
 
 **默认只绑 `127.0.0.1`**；设了 `--token` 就必须带 `x-feiyu-token` 头。
@@ -281,6 +318,90 @@ identityCheck('default')
 - 全没有 → 只是同名
 
 **换脑就是换人，除非你把记忆搬过去。** `exportPack()` 带的就是这三样。
+
+---
+
+## 接别的模型（3.0.0）
+
+**脑子不绑定任何一家模型。**适配器只做两件事：把她的状态发过去、把文字拿回来。
+
+```
+openai   ChatGPT 及一切 OpenAI 兼容端点
+claude   Claude
+gemini   Gemini
+qwen     通义千问
+anshun   安顺自研（OpenAI 兼容预设，baseUrl 必填）
+generic  任何自研接口：自定义 JSON 模板 + 响应路径
+```
+
+三种用法：
+
+```bash
+npx feiyu providers
+npx feiyu ask "在吗" --provider=openai --model=gpt-4o
+```
+
+```bash
+curl -X POST http://127.0.0.1:7788/chat -H 'content-type: application/json' \
+  -d '{"id":"default","who":"老爹","text":"在吗","provider":"qwen","model":"qwen-plus"}'
+curl http://127.0.0.1:7788/adapters
+```
+
+**思维经验会自动进 system prompt；换模型会标 stale 并提示。**
+
+安顺「大肥鱼」桌面版：本地模型在 `127.0.0.1:8200/v1`，`provider=anshun` 直接用；插件旁挂见 [docs/ANSHUN.md](docs/ANSHUN.md)。
+
+AstrBot 用户：装 `dist/astrbot_plugin_feiyu_brain.zip`（不是 `feiyu-brain-main.zip`），
+先 `npx feiyu serve --port 7788`，详见 [docs/ADAPTERS.md](docs/ADAPTERS.md)。
+细节和安顺接法见 [docs/ADAPTERS.md](docs/ADAPTERS.md)。
+
+---
+
+## 思维层（3.0.0）
+
+她怎么想，不是写在人设卡里，也不是模型的附属。
+
+```
+人设卡 → 身份     模型 → 生成     思维 → 判断（和模型同级）
+冲突时：身份 > 判断 > 模型惯性
+```
+
+**思维不是想完再检查，而是模型想事情时本身就带着它；最终那句话就是带着思维一起想出来的。**
+模型也可以在实际结果里推翻一条判断。
+
+```
+最新思维 = 当前模型 + 之前的经验 + 新模型评估 − 重复 − 冲突 + 持续学习
+```
+
+**宿主每轮只多做两件事：**
+
+```js
+// 1. 唤醒时带上模型名（换模型靠它识别）
+feiyu_wake({ id, sender, text, model: 'deepseek-v4.1-flash-max' })
+
+// 2. 一轮结束后把 草稿 + 终稿 交回来
+feiyu_learn({ id, draft, final, scene, model })
+```
+
+**草稿 = 模型按人设先写的；终稿 = 真正发出去的（可能被主人改过）。**
+**一样就不产生经验，不一样才抽一条。**唤醒里会多出一节：
+
+```
+【她的思维】
+· 第一句先接情绪（别上来就讲道理）
+· 说完就停，别总结
+```
+
+**换模型：**
+
+```js
+feiyu_migrate({ action: 'plan' })   // 拿她自己的旧案例
+// 用新模型重答这些案例
+feiyu_migrate({ action: 'submit', model: '新模型', answers: [...] })
+// → 新模型本来就会的退役、不会的保留、拿不准的观察
+```
+
+**HTTP 宿主走同样三条：`POST /think`、`/learn`、`/think/migrate`。**
 
 ---
 

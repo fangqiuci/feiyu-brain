@@ -87,6 +87,48 @@ async function run() {
   const cmd = rawCmd || 'status';
 
   switch (cmd) {
+    case 'providers': {
+      const { providers } = await import('./lib/chat.mjs');
+      line('可接的模型：');
+      for (const p of providers().providers) {
+        line('  ' + p.name.padEnd(8) + ' ' + p.note);
+        line('           默认地址 ' + (p.base || '（自定义）') + ' · 密钥变量 ' + (p.keyEnv.join(' / ') || '无'));
+      }
+      line('');
+      line('用法：npx feiyu ask "在吗" --provider=openai --model=gpt-4o');
+      return;
+    }
+
+    case 'ask': {
+      const kv = {};
+      const rest = [];
+      for (let i = 0; i < args.length; i += 1) {
+        const a = args[i];
+        if (a.startsWith('--')) {
+          const body = a.slice(2);
+          const eq = body.indexOf('=');
+          if (eq >= 0) kv[body.slice(0, eq)] = body.slice(eq + 1);
+          else { kv[body] = args[i + 1] ?? ''; i += 1; }
+        } else rest.push(a);
+      }
+      const text = rest.join(' ').trim();
+      if (!text) {
+        line('用法：npx feiyu ask "在吗" --provider=openai --model=gpt-4o [--who=老爹]');
+        return;
+      }
+      const { chat } = await import('./lib/chat.mjs');
+      try {
+        const r = await chat(ID, { who: kv.who ?? '', text, provider: kv.provider ?? 'openai', model: kv.model ?? '' });
+        line(r.text);
+        if (r.learned) line('（学了一条：' + r.learned + '）');
+      } catch (e) {
+        line('连不上模型：' + (e?.message ?? e));
+        line('检查 provider / baseUrl / 密钥；npx feiyu providers 看清单。');
+        process.exitCode = 1;
+      }
+      return;
+    }
+
     case 'status':
       printStatus();
       return;
@@ -534,7 +576,7 @@ async function run() {
     }
 
     default:
-      line('用法：npx feiyu [status|brief|observe|settle|audit|spread|body|rebirth|snapshot|restore|snapshots|lint|import|migrate|verify|diary|doctor|serve|vocab|say|mouth|trait]');
+      line('用法：npx feiyu [status|brief|observe|settle|audit|spread|body|rebirth|snapshot|restore|snapshots|lint|import|migrate|verify|diary|doctor|serve|vocab|say|mouth|trait|providers|ask]');
       process.exitCode = 1;
   }
 }
