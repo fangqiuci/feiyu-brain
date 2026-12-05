@@ -66,8 +66,8 @@ Node ≥ 20。零依赖。
 **① 默认只给脑子，不给手。**
 
 ```
-kernel（默认）20 个工具：不碰你的设备
-full            21 个：多一个 feiyu_app（开程序、截屏）
+kernel（默认）21 个工具：不碰你的设备
+full            22 个：多一个 feiyu_app（开程序、截屏）
 ```
 
 要手就写 `mode: 'full'`。**这不是缺功能，是 1.7 起的分工。**
@@ -147,7 +147,7 @@ feiyu_capability({ action:'add', name:'send_message', description:'往会话发�
 | 模式 | 谁用 | 注册什么 | 会不会碰你的设备 |
 |---|---|---|---|
 | **kernel**（默认） | 已有完整 bot（aurorabot / fish-soul / 自己的） | 20 个：状态 / 记忆 / 思维 / 意图 / 计划 | **不碰** |
-| **full** | 自己没有 bot，想开箱就能动 | 21 个：多一个 `feiyu_app`（开程序、截屏） | 会，但危险动作要批准 |
+| **full** | 自己没有 bot，想开箱就能动 | 22 个：多一个 `feiyu_app`（开程序、截屏） | 会，但危险动作要批准 |
 
 ```js
 dsh.plugin('feiyu-brain', { mode: 'full' })   // 想要那只手才开
@@ -157,10 +157,11 @@ dsh.plugin('feiyu-brain', { mode: 'full' })   // 想要那只手才开
 
 ---
 
-插件形态默认注册 **20 个**工具（`mode:'full'` 时 21 个）。
+插件形态默认注册 **21 个**工具（`mode:'full'` 时 22 个）。
 
 | 工具 | 干什么 | 模式 |
 |---|---|---|
+| `feiyu_init` | 第一次用：拿一段 `cardText` 让她出生；已有卡拒绝覆盖 | both |
 | `feiyu_status` | 她现在什么状态（人设 / 自知 / 意识流 / 身体 / 记忆 / 情绪参数来源） | both |
 | `feiyu_wake` | 取"此刻的她"，拼进 system prompt（可点菜：`sections` / `budget`） | both |
 | `feiyu_observe` | 记一次经历（`evolve:false` 时只记不改人设） | both |

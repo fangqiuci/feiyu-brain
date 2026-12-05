@@ -1,4 +1,4 @@
-// 边车 30 条路由，每条至少打一次。
+// 边车 31 条路由，每条至少打一次。
 //
 //   node scripts/test-serve.mjs
 
@@ -115,6 +115,13 @@ await t('GET / 是面板 HTML（不是一串 JSON）', async () => {
   if (!/text\/html/.test(String(r.ct ?? ''))) throw new Error('content-type: ' + r.ct);
   if (!String(r.body ?? '').startsWith('<!doctype html')) throw new Error('不是 HTML：' + String(r.body).slice(0, 30));
 });
+await t('GET /starmap 是同一套 UI（面板/星图可切换）', async () => {
+  const r = await get('/starmap');
+  if (r.status !== 200) throw new Error('状态 ' + r.status);
+  const s = String(r.body ?? '');
+  if (!/text\/html/.test(String(r.ct ?? ''))) throw new Error('content-type: ' + r.ct);
+  if (!s.includes('id="home"') || !s.includes('id="map"')) throw new Error('不是同一套 UI');
+});
 await t('边车带 token 时：无 token 401', async () => {
   const s2 = await serve(brain, { port: 0, host: '127.0.0.1', token: 'secret', id: 'default' });
   const no = await fetch(s2.url + '/status');
@@ -164,5 +171,5 @@ s.close?.();
 console.log(`\n${'─'.repeat(40)}`);
 console.log(`通过 ${pass} 项，失败 ${fails.length} 项`);
 if (fails.length) { fails.forEach((f) => console.log('  ✘ ' + f)); process.exit(1); }
-console.log('边车 30 条路由可用 ✔（29 协议 + 面板）');
+console.log('边车 31 条路由可用 ✔（30 协议 + 面板）');
 process.exit(0);

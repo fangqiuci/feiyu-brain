@@ -1,6 +1,6 @@
 # feiyu-brain 架构与维护地图
 
-> 3.0.1 · 给自己复习用。先看结构，再看数据流，最后看测试和发版。
+> 3.0.2 · 给自己复习用。先看结构，再看数据流，最后看测试和发版。
 
 ## 一、一句话定位
 
@@ -45,8 +45,8 @@
 
 | 模块 | 作用 |
 |---|---|
-| `dsh-plugin.mjs` 1370 行 | DSH 插件入口：21 个 `feiyu_*` 工具 |
-| `serve.mjs` 482 行 | HTTP 边车：30 个端点（29 协议 + 面板） |
+| `dsh-plugin.mjs` 1370 行 | DSH 插件入口：22 个 `feiyu_*` 工具 |
+| `serve.mjs` 482 行 | HTTP 边车：31 个端点（30 协议 + 面板） |
 | `capabilities.mjs` | 宿主能力注册 / 预设 / 清单 |
 | `chat.mjs` | 脑 + 模型一轮：身份/思维注入、调模型、可选学习 |
 | `llm/index.mjs` | 6 家模型适配：openai / claude / gemini / qwen / anshun / generic |
@@ -242,7 +242,7 @@ settleBrain（一天一次）
 | 入口 | 数量 | 用途 |
 |---|---|---|
 | DSH 工具 | 21 | 桌面/Agent 宿主 |
-| HTTP 边车 | 30 端点 | 任何语言 |
+| HTTP 边车 | 31 端点 | 任何语言 |
 | CLI | 20+ 命令 | 运维/调试 |
 | 模型适配 | 6 家 | 换模型不换脑 |
 | 平台适配 | 3 个 | QQ / 腾讯官方 / 通用 |
@@ -259,7 +259,7 @@ settleBrain（一天一次）
 | `selftest.mjs` | 194 | 主行为回归 |
 | `test-newfeatures.mjs` | 13 | 主动发起 / 交互记忆 / 分支 / 并发 / 自愈 |
 | `test-thinking-deep.mjs` | 27 | 思维边界 / 原则 / 迁移 / 持久化 |
-| `test-dsh-plugin.mjs` | 29 | 21 个工具的接线 |
+| `test-dsh-plugin.mjs` | 31 | 22 个工具的接线 |
 | `test-serve.mjs` | 30 | 30 个端点 |
 | `test-contract.mjs` | 85 | 宿主验收标准 |
 | `test-llm.mjs` | 13 | 6 家模型 + 边车 |
@@ -286,7 +286,7 @@ node scripts/release.mjs
 产物：
 
 ```
-dist/feiyu-brain-3.0.1.tgz
+dist/feiyu-brain-3.0.2.tgz
 dist/astrbot_plugin_feiyu_brain.zip
 dist/dafeiyu-feiyu-brain-A.zip
 ```

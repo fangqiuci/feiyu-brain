@@ -58,6 +58,18 @@ t('交互记忆有上限，不会无限长', () => {
   ok(brain.interactionsOf('im4', { limit: 500 }).length <= 200, '超过 200');
 });
 
+t('内部事件能自己产生情绪（无聊/冷落）', () => {
+  fresh('emo');
+  const b = brain.exportBrain('emo');
+  b.born = Date.now() - 10 * 86400000;
+  b.drive = { ...(b.drive ?? {}), boredom: 0.8 };
+  brain.importBrain(b);
+  brain.forgetCache('emo');
+  const r = brain.internalFeel('emo');
+  ok(r.ok, '没产生内部情绪：' + JSON.stringify(r));
+  ok(r.valence < 0, '内部情绪不是负的：' + r.valence);
+});
+
 console.log('\n── 主动发起 ──');
 
 t('谁都不认识也会想找主人；没手也成立', () => {

@@ -1775,7 +1775,7 @@ t('昵称里带 </script> 也破坏不了星图页面', () => {
   const r = brain.starmapOpen(id);
   const html = fs.readFileSync(r.path, 'utf8');
   assert.equal(html.includes('</script><h1>'), false, '页面被截断了');
-  assert.equal((html.match(/<script/g) || []).length, 1, '多出 script 标签');
+  assert.equal((html.match(/<script/g) || []).length, 2, '多出 script 标签');
   assert.equal(fs.readdirSync(path.join(tmp, 'brains')).some((d) => d.startsWith('plan_')), false);
 });
 

@@ -92,6 +92,7 @@ for (const m of readme.matchAll(/(\d+)\s*个\*?\*?工具/g)) {
   });
 
   const MIN = {
+  feiyu_init: { id: 'audit_new', cardText: '你是阿鱼，一条嘴硬但心软的鲸鱼。\n- 说话短，不客服腔。', cardName: '阿鱼' },
   feiyu_starmap: { action: 'status' },
   feiyu_coldstart: { action: 'questions' },
   feiyu_think: { text: '在吗' },

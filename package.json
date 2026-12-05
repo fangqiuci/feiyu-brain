@@ -1,6 +1,6 @@
 {
   "name": "feiyu-brain",
-  "version": "3.0.1",
+  "version": "3.0.2",
   "description": "一颗会变的脑子：自己会冒出念头、认软件的类、会试错；而且能离开 DSH 活。",
   "type": "module",
   "license": "MIT",
@@ -82,7 +82,7 @@
     "smoke": "node smoke.mjs",
     "pack:check": "npm pack --dry-run",
     "audit": "node scripts/audit.mjs && node scripts/check-api.mjs",
-    "verify": "node selftest.mjs && node smoke.mjs && node scripts/audit.mjs && node scripts/check-api.mjs && node scripts/selfcheck-brain.mjs && node scripts/test-serve.mjs && node scripts/test-dsh-plugin.mjs && node scripts/test-contract.mjs && node scripts/test-llm.mjs && node scripts/test-thinking-deep.mjs && node scripts/test-newfeatures.mjs",
+    "verify": "node selftest.mjs && node smoke.mjs && node scripts/audit.mjs && node scripts/check-api.mjs && node scripts/selfcheck-brain.mjs && node scripts/test-serve.mjs && node scripts/test-dsh-plugin.mjs && node scripts/test-schema-rc5.mjs && node scripts/test-persona-card.mjs && node scripts/test-contract.mjs && node scripts/test-llm.mjs && node scripts/test-thinking-deep.mjs && node scripts/test-newfeatures.mjs",
     "test:serve": "node scripts/test-serve.mjs",
     "map": "node scripts/starmap-easter.mjs",
     "selfcheck": "node scripts/selfcheck-brain.mjs",

@@ -60,15 +60,15 @@ t('仍然 re-export 了库 API（两种用法共用一个包）', () => {
 
 mod.apply(ctx, { brainId: 'dsh', dataDir: tmp, roleDir: roles, mode: 'full' });
 
-t('注册了 21 个工具（full 模式）', () => {
-  if (tools.length !== 21) throw new Error(`实际 ${tools.length} 个：${tools.map((x) => x.name).join(',')}`);
+t('注册了 22 个工具（full 模式）', () => {
+  if (tools.length !== 22) throw new Error(`实际 ${tools.length} 个：${tools.map((x) => x.name).join(',')}`);
 });
 
 t('工具名符合约定', () => {
   const names = tools.map((x) => x.name).sort().join(',');
   const want = [
     'feiyu_act', 'feiyu_app', 'feiyu_capability', 'feiyu_coldstart', 'feiyu_diary', 'feiyu_emotion',
-    'feiyu_feel', 'feiyu_intent', 'feiyu_learn', 'feiyu_lint', 'feiyu_migrate', 'feiyu_mind',
+    'feiyu_feel', 'feiyu_init', 'feiyu_intent', 'feiyu_learn', 'feiyu_lint', 'feiyu_migrate', 'feiyu_mind',
     'feiyu_observe', 'feiyu_plan', 'feiyu_pulse', 'feiyu_snapshot', 'feiyu_starmap', 'feiyu_status',
     'feiyu_think', 'feiyu_tick', 'feiyu_wake',
   ].join(',');
@@ -327,4 +327,27 @@ if (fails.length) {
   for (const f of fails) console.log('  · ' + f);
   process.exit(1);
 }
+await ta('情绪词能从工具学 / 归纳 / 内部心情', async () => {
+  const w = await byName.feiyu_emotion.execute({ id: 'dsh', action: 'learn', word: '委屈', sources: ['user:a', 'group:b'], pad: [-0.7, 0.3, -0.6], cause: '被误会' });
+  if (!w.ok || !w.learned) throw new Error('没学会：' + JSON.stringify(w).slice(0, 100));
+  await byName.feiyu_emotion.execute({ id: 'dsh', action: 'learn', word: '委屈', sources: ['user:a', 'group:b'], pad: [-0.7, 0.3, -0.6], cause: '被误会' });
+  await byName.feiyu_emotion.execute({ id: 'dsh', action: 'learn', word: '委屈', sources: ['user:a', 'group:b'], pad: [-0.7, 0.3, -0.6], cause: '被误会' });
+  const i = await byName.feiyu_emotion.execute({ id: 'dsh', action: 'induce', word: '委屈' });
+  if (!i.ok || !i.induced) throw new Error('没归纳：' + JSON.stringify(i).slice(0, 100));
+  const n = await byName.feiyu_emotion.execute({ id: 'dsh', action: 'internal' });
+  if (!n.text) throw new Error('内部心情空');
+});
+
+await ta('没人设卡也能在对话里出生', async () => {
+  const r = await byName.feiyu_init.execute({
+    id: 'newfish',
+    cardText: '你是阿鱼，一条嘴硬但心软的鲸鱼。\n- 说话短，不客服腔。\n- 被怼会顶回去。',
+    cardName: '阿鱼',
+    address: '老爹',
+  });
+  if (!r.ok) throw new Error('出生失败：' + JSON.stringify(r).slice(0, 120));
+  const st = await byName.feiyu_status.execute({ id: 'newfish' });
+  if (!st.ok || !/阿鱼/.test(st.text)) throw new Error('出生后状态不对：' + JSON.stringify(st).slice(0, 120));
+});
+
 console.log(`✔ DSH 插件形态可用（${pass}/${pass}）`);

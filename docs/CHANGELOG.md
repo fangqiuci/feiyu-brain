@@ -4,6 +4,21 @@
 
 ---
 
+## 3.0.2（2026-12-04）
+
+**情绪模块：从“等宿主打分”到“自己也会有一点情绪”。**
+
+- `feiyu_emotion action=learn`：教情绪词（word / sources / pad / cause），至少两个来源。
+- `feiyu_emotion action=induce`：从 ≥3 个实例里自己归纳词义。
+- `feiyu_emotion action=internal` / `internalFeel()`：无聊、被冷落、关系缺位会自己产生负情绪，不必等宿主传 valence。
+- 每日结算会自动跑一次内部情绪；情绪不再是“只有外部打分才动”。
+- `settle` / `grudge` 文案补清楚：settle 是给 pending 定性，不是消化情绪；grudge 需要先有冒犯账。
+- **DSH 0.2.2-rc.5 兼容**：宿主 `defineTool` 要平铺参数时自动拆包，联合 `type: [..]` 自动改 `oneOf`；旧宿主保持整包 schema。
+- **`feiyu_init`**：没有 `roles/*.md` 也能在对话里用一段 cardText 出生；已有卡拒绝覆盖。
+- **UI 重做**：人设面板与深海星图合成同一个 UI，默认人设面板；点中间的 ✦ 进入星图；左上角「人设面板」回退；点发光节点进入下一层记忆层；层里旋转球继续下潜成记忆碎片；左上角回退到星图/面板；开场遮罩可点掉；开场暗号、呼吸核心、分组筛选、手机底部抽屉。
+- **暗号直达**：feiyu_observe 听见「超级大肥鱼星图」时自动开图并打开默认浏览器；feiyu_starmap action=open 也支持。
+- 工具数 22（kernel 21 / full 22）。
+
 ## 3.0.1（2026-12-04）
 
 **发布后修复：清单逐条清。**

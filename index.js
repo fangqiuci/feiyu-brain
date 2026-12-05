@@ -1036,6 +1036,8 @@ export function settleBrain(id = DEFAULT_ID, now = nowMs()) {
 
     // 思维自己的升级：不靠换模型，也不靠再训练
     try { evolveThinking(brain, { now }); } catch { /* 演化失败不挡结算 */ }
+    // 内部事件（无聊/冷落）也能让情绪动一下，不必等宿主打分
+    try { internalFeel(id, { now }); } catch { /* 内部情绪失败不挡结算 */ }
 
     // 人设：只有长期没人碰的命题才褪色
     brain.persona.units = decay(brain.persona.units, Math.floor(days), now, { quietDays: compressDays });
@@ -3075,6 +3077,49 @@ export function intentOf(id = DEFAULT_ID, { who = '', text = '', platform = '' }
 
 
 /**
+ * 内部事件 → 情绪。不靠宿主打分：
+ * 无聊、被冷落、关系缺位，自己会有一点负；不用等外部 valence。
+ */
+export function internalFeel(id = DEFAULT_ID, { now = nowMs() } = {}) {
+  const b = ensureBrain(id);
+  const episodes = Array.isArray(b.memory?.episodes) ? b.memory.episodes : [];
+  const interactions = Array.isArray(b.memory?.interactions) ? b.memory.interactions : [];
+  const times = [
+    Number(b.born ?? 0),
+    ...episodes.slice(-1).map((e) => Number(e.at ?? 0)),
+    ...interactions.slice(-1).map((e) => Number(e.at ?? 0)),
+    Number(b.meta?.lastInternalFeelAt ?? 0),
+  ].filter(Number.isFinite);
+  const last = times.length ? Math.max(...times) : now;
+  const days = Math.max(0, (now - last) / 86400000);
+  const boredom = Math.max(0, Math.min(1, Number(b.drive?.boredom ?? 0)));
+  const why = [];
+  let v = 0;
+  if (boredom >= 0.5) { v -= (boredom - 0.4) * 0.25; why.push('闲得慌'); }
+  if (days >= 1.5) { v -= Math.min(0.3, days * 0.02); why.push('好久没人说话'); }
+  if (b.relation?.absent) { v -= 0.08; why.push('他不在'); }
+  v = Math.max(-0.45, Math.min(0.2, v));
+  if (Math.abs(v) < 0.03) return { ok: false, valence: 0, why, text: '这会儿心里挺平，没什么可难受的。' };
+
+  const r = feel(id, {
+    valence: v,
+    intensity: 0.35,
+    what: why.join('，') || '自己待着',
+    internal: true,
+  });
+  b.meta = b.meta ?? {};
+  b.meta.lastInternalFeelAt = now;
+  saveBrain(b);
+  return {
+    ok: true,
+    valence: Number(v.toFixed(3)),
+    why,
+    text: '（自己待着，' + (why.join('、') || '说不上来') + '）' + r.text,
+    mood: b.affect?.mood ?? '',
+  };
+}
+
+/**
  * A 层收尾：把"为什么"说出来。
  *
  * 以前只能说"皮质醇偏高"，现在能说清楚是哪件事、她怎么判断的。
@@ -3454,6 +3499,13 @@ export function starmapOpen(id = DEFAULT_ID, { preview = false, max = 3 } = {}) 
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, renderHtml({
     id,
+    name: b.roleCard || id,
+    home: {
+      episodes: (b.memory?.episodes ?? []).length,
+      people: Object.keys(b.memory?.impressions ?? {}).length,
+      units: (b.persona?.units ?? []).length,
+      mood: b.affect?.mood ?? '—',
+    },
     nodes,
     sideHtml: sidebarHtml({ exportBrain }, id),
     css: '',

@@ -1,0 +1,16 @@
+import { chromium } from 'file:///C:/Users/Admin/.dsh/profiles/desktop/node_modules/playwright/index.mjs';
+const browser = await chromium.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+await page.goto('http://127.0.0.1:7801/', { waitUntil: 'networkidle' });
+await page.waitForTimeout(1900);
+await page.screenshot({ path: 'C:/Users/Admin/qq-bridge/plugins/feiyu-brain/_shot-final-panel.png' });
+await page.locator('#enter').click();
+await page.waitForTimeout(600);
+await page.screenshot({ path: 'C:/Users/Admin/qq-bridge/plugins/feiyu-brain/_shot-final-map.png' });
+await page.locator('#nodes .node').nth(4).click({ force: true });
+await page.waitForTimeout(400);
+await page.screenshot({ path: 'C:/Users/Admin/qq-bridge/plugins/feiyu-brain/_shot-final-detail.png' });
+await page.locator('[data-group=self] .d').click({ force: true });
+await page.waitForTimeout(400);
+console.log('back', await page.locator('body').getAttribute('data-view'));
+await browser.close();
