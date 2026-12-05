@@ -58,8 +58,13 @@ Node ≥ 20。零依赖。
 | **库** | `import { createBrain } from 'feiyu-brain'` | 自己写宿主的人 |
 | **DSH 插件** | `dsh plugin add feiyu-brain` | 想直接让模型读写这条鱼的人 |
 
+DSH 插件现在会自动接：用户消息进 inbox 时 `observe`，每一步组装 system prompt 时把 `wakeLine` 作为 **agent-scoped section** 注入；不需要模型自己记得调 `feiyu_wake`。配置里 `autoInject: false` 可关。
+
 > 第一步卡住了？先看 [docs/TROUBLESHOOT.md](docs/TROUBLESHOOT.md)。
 > 要接线？**先看 [docs/ADAPTER-CONTRACT.md](docs/ADAPTER-CONTRACT.md)**——宿主少给一个字段，她就不会长大，而且不报错。
+> 要验“她是不是真的被用上了”？看 [docs/VALIDATION.md](docs/VALIDATION.md)：宿主覆盖率 + 100 轮盲测。
+> 想看她怎么学、怎么想、怎么记、怎么感受、人设怎么漂？[docs/LOGIC.md](docs/LOGIC.md)。
+> DSH 旧适配漏记的那段聊天怎么补？[docs/RECOVERY.md](docs/RECOVERY.md)。
 
 ## 三件要知道的事
 

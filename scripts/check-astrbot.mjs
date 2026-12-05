@@ -24,6 +24,15 @@ try {
   execFileSync(PY, ['-m', 'py_compile', path.join(SRC, 'main.py')], { stdio: 'pipe' });
   fs.rmSync(path.join(SRC, '__pycache__'), { recursive: true, force: true });
   ok.push('main.py 语法通过');
+  try {
+    execFileSync(PY, [path.join(HERE, 'scripts', 'test-astrbot-hooks.py')], {
+      stdio: 'pipe',
+      env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+    });
+    ok.push('草稿→终稿→/learn 模拟通过');
+  } catch (e) {
+    problems.push('AstrBot 回调模拟失败：' + String(e.stderr ?? e.message).slice(0, 180));
+  }
 } catch (e) {
   problems.push('main.py 语法失败：' + String(e.stderr ?? e.message).slice(0, 160));
 }

@@ -447,8 +447,39 @@ export function wakeParts(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   return { identity, thinking: th.text, hits: th.hits };
 }
 
+/**
+ * 思维主档被外部改坏/删掉时，wake 这种最常用入口也要自愈。
+ * 只在文件 mtime/size 变化时读一次，避免每次唤醒都解析大文件。
+ */
+function ensureThinkingFile(brain) {
+  try {
+    const f = thinkingFile(brain.id);
+    let stamp = 'missing';
+    try { const st = fs.statSync(f); stamp = `${st.mtimeMs}:${st.size}`; } catch { /* 缺失 */ }
+    brain.meta = brain.meta ?? {};
+    if (brain.meta._thinkingFileStamp === stamp) return;
+    brain.meta._thinkingFileStamp = stamp;
+    const ft = readThinkingFile(brain.id);
+    if (!ft && (brain.thinking?.experiences ?? []).length) {
+      writeThinkingFile(brain.id, brain.thinking, { merge: true });
+      try { const st = fs.statSync(f); brain.meta._thinkingFileStamp = `${st.mtimeMs}:${st.size}`; } catch { /* 忽略 */ }
+    }
+  } catch { /* 自愈失败不影响唤醒 */ }
+}
+
+function bumpHost(brain, key) {
+  try {
+    brain.meta = brain.meta ?? {};
+    const h = brain.meta.host = brain.meta.host ?? {};
+    h[key] = Number(h[key] ?? 0) + 1;
+    h.at = Date.now();
+  } catch { /* 统计失败不影响主流程 */ }
+}
+
 export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   const brain = ensureBrain(id);
+  bumpHost(brain, 'wake');
+  ensureThinkingFile(brain);
   if (!brain.persona.brief) refreshBrief(brain);
 
   const want = Array.isArray(opts?.sections) && opts.sections.length
@@ -554,6 +585,7 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
     const cueText = typeof cue === 'string' ? cue : (cue?.text ?? cue?.words ?? '');
     const th = thinkingSection(brain, cueText, { framing: true });
     if (th.text) seg.thinking = th.text;
+    if (th.text) bumpHost(brain, 'wakeWithThinking');
     // 模型变了必须落盘：宿主大多只调 wake，不落盘重启就丢 stale，迁移永远触发不了
     if (rec.changed) {
       saveBrain(brain);
@@ -679,6 +711,7 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
  */
 export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
   const brain = ensureBrain(id);
+  bumpHost(brain, 'observe');
   const at = nowMs();
   const doEvolve = opts?.evolve !== false;
   const doRemember = opts?.remember !== false;
@@ -1314,7 +1347,32 @@ export function tryBody(id = DEFAULT_ID, action = {}) {
  * 以前只知道"皮质醇偏高"，不知道"因为谁说了什么"。
  * 这里把每次 feel 的判断和结果留一条，只留最近 5 条。
  */
+const EVENT_KINDS = {
+  praised: { valence: 0.55, intensity: 0.45 },
+  insulted: { valence: -0.65, intensity: 0.7 },
+  apology: { valence: 0.25, intensity: 0.4 },
+  ignored: { valence: -0.35, intensity: 0.5 },
+  reunion: { valence: 0.5, intensity: 0.6 },
+  comforted: { valence: 0.45, intensity: 0.4 },
+  blamed: { valence: -0.4, intensity: 0.5 },
+};
+
+/** 宿主知道“这是什么事件”，但不想手算 valence 时，给一个诚实的桥。
+ *  这不是文本情感分析：只认宿主显式传的 kind，不猜语义。 */
+function withEventKind(event = {}) {
+  const kind = String(event?.kind ?? '').toLowerCase();
+  const base = EVENT_KINDS[kind];
+  if (!base) return event;
+  const out = { ...base, ...event };
+  if (event.valence === undefined || event.valence === null || event.valence === '') out.valence = base.valence;
+  if (event.intensity === undefined || event.intensity === null || event.intensity === '') out.intensity = base.intensity;
+  return out;
+}
+
 export function feel(id = DEFAULT_ID, event = {}, opts = {}) {
+  event = withEventKind(event);
+  bumpHost(ensureBrain(id), 'feel');
+  if (Number.isFinite(Number(event?.valence)) || event?.kind) bumpHost(ensureBrain(id), 'feelWithSignal');
   const r = feelInner(id, event, opts);
 
   // 见到"欠账的人"：情绪起点就偏（严重程度决定偏多少）
@@ -1643,6 +1701,7 @@ function getDriver(brain) {
  */
 export async function execAction(id = DEFAULT_ID, action = {}) {
   const brain = ensureBrain(id);
+  bumpHost(brain, 'action');
   const gate = canDo(brain.body, action);
   if (!gate.ok) {
     appendAudit(id, { kind: 'deny', code: gate.code, action: action.type });
@@ -2959,6 +3018,7 @@ export function pulse(id = DEFAULT_ID, { scene = '', now = Date.now() } = {}) {
 /** 主动发起：她现在想找谁说话（宿主可直接调，不必等心跳） */
 export function initiativeFor(id = DEFAULT_ID, { now = Date.now() } = {}) {
   const b = ensureBrain(id);
+  bumpHost(b, 'initiative');
   return initiative(b, { capabilities: listCapabilities(), now, social: 0.6 });
 }
 
@@ -3548,6 +3608,8 @@ export function starmapHeard(text) {
  */
 export function learnTurn(id = DEFAULT_ID, { draft = '', final = '', scene = '', who = '', model = '', feedback = {} } = {}) {
   const b = ensureBrain(id);
+  bumpHost(b, 'learn');
+  if (String(draft ?? '').trim() && String(final ?? '').trim()) bumpHost(b, 'learnWithDiff');
   const before = { ...(b.thinking?.metrics ?? {}) };
   const r = learnTurnRaw(b, { draft, final, scene: scene || '', who, model, feedback });
   if (r.saved) {
@@ -3555,12 +3617,13 @@ export function learnTurn(id = DEFAULT_ID, { draft = '', final = '', scene = '',
     const okw = writeThinkingFile(b.id, b.thinking, { merge: true, before });
     if (process.env.FEIYU_DEBUG_THINK) console.error('[learn] id=' + JSON.stringify(b.id) + ' dataDir=' + dataDir() + ' write=' + okw);
   }
-  return { ok: true, status: r.status, saved: r.saved, text: r.text, metrics: r.metrics };
+  return { ok: true, status: r.status, saved: r.saved, text: r.text, metrics: r.metrics, experience: r.experience ?? null };
 }
 
 /** 这一轮该怎么想（宿主没把唤醒拼进去时单独取） */
 export function thinkFor(id = DEFAULT_ID, text = '') {
   const b = ensureBrain(id);
+  ensureThinkingFile(b);
   const th = thinkingSection(b, text);
   saveBrain(b);
   writeThinkingFile(b.id, b.thinking, { merge: true });
@@ -3604,6 +3667,39 @@ export function reviewFor(id = DEFAULT_ID, { draft = '', scene = '' } = {}) {
   return reviewDraft(b, { draft, scene });
 }
 
+/** 宿主闭环覆盖率：不是“她有多强”，是“宿主到底喂了几步”。 */
+export function coverageOf(id = DEFAULT_ID) {
+  const b = ensureBrain(id);
+  const h = b.meta?.host ?? {};
+  const n = (k) => Number(h[k] ?? 0);
+  const wake = n('wake');
+  const observe = n('observe');
+  const learn = n('learn');
+  const rate = (a, b2) => (b2 > 0 ? Number((a / b2).toFixed(3)) : 0);
+  const counts = {
+    wake, observe, learn,
+    learnWithDiff: n('learnWithDiff'),
+    feel: n('feel'),
+    feelWithSignal: n('feelWithSignal'),
+    wakeWithThinking: n('wakeWithThinking'),
+    initiative: n('initiative'),
+    action: n('action'),
+  };
+  const rates = {
+    observePerWake: rate(observe, wake),
+    learnPerWake: rate(learn, wake),
+    diffPerLearn: rate(counts.learnWithDiff, learn),
+    signalPerFeel: rate(counts.feelWithSignal, counts.feel),
+    thinkingPerWake: rate(counts.wakeWithThinking, wake),
+  };
+  const text = `宿主覆盖：观察 ${observe} / 唤醒 ${wake} / 学习 ${learn}（带草稿终稿 ${counts.learnWithDiff}）`
+    + ` / 感受 ${counts.feel}（带信号 ${counts.feelWithSignal}） / 思维注入 ${counts.wakeWithThinking}`
+    + `\n比例：观察/唤醒 ${rates.observePerWake} · 学习/唤醒 ${rates.learnPerWake}`
+    + ` · 草稿终稿/学习 ${rates.diffPerLearn} · 情绪信号/感受 ${rates.signalPerFeel}`
+    + ` · 思维注入/唤醒 ${rates.thinkingPerWake}`;
+  return { ok: true, counts, rates, text };
+}
+
 /** 看她现在的思维：经验 / 模型 / 智力指标 */
 export function thinkingOf(id = DEFAULT_ID) {
   const b = ensureBrain(id);
@@ -3612,9 +3708,11 @@ export function thinkingOf(id = DEFAULT_ID) {
     text: thinkingSummary(b),
     metrics: thinkingMetrics(b),
     profile: b.thinking?.profile ?? {},
-    experiences: (b.thinking?.experiences ?? []).filter((e) => e.status === 'active').slice(-20).map((e) => ({ id: e.id, move: e.move, anti: e.anti, confidence: e.confidence, scene: e.scene, variants: e.variants ?? [] })),
-    principles: (b.thinking?.principles ?? []).filter((p) => p.status === 'active').map((p) => ({ id: p.id, rule: p.rule, confidence: p.confidence, count: p.count })),
-    opinions: (b.thinking?.opinions ?? []).filter((o) => o.status === 'active').map((o) => ({ id: o.id, axis: o.axis, rule: o.rule, confidence: o.confidence, count: o.count, basis: o.basis ?? [] })),
+    experiences: (b.thinking?.experiences ?? []).filter((e) => e.status === 'active').slice(-20).map((e) => ({ id: e.id, move: e.move, moves: e.moves ?? [], anti: e.anti, confidence: e.confidence, scene: e.scene, variants: e.variants ?? [] })),
+    principles: (b.thinking?.principles ?? []).filter((p) => p.status === 'active').map((p) => ({ id: p.id, rule: p.rule, confidence: p.confidence, count: p.count, status: p.status })),
+    opinions: (b.thinking?.opinions ?? []).filter((o) => o.status === 'active').map((o) => ({ id: o.id, axis: o.axis, rule: o.rule, confidence: o.confidence, count: o.count, basis: o.basis ?? [], status: o.status })),
+    stalePrinciples: (b.thinking?.principles ?? []).filter((p) => p.status !== 'active').map((p) => ({ id: p.id, rule: p.rule, status: p.status })),
+    staleOpinions: (b.thinking?.opinions ?? []).filter((o) => o.status !== 'active').map((o) => ({ id: o.id, rule: o.rule, status: o.status })),
   };
 }
 

@@ -1,8 +1,8 @@
-# API 边界（3.1.0）
+# API 边界（3.1.1）
 
 > 由 `node scripts/check-api.mjs --write` 生成，不要手改。
 
-共 218 个导出。
+共 219 个导出。
 
 ## life（16）
 
@@ -27,13 +27,14 @@ api.life.runtimeOptions
 api.life.stuckOf
 ```
 
-## wake（11）
+## wake（12）
 
 唤醒：她此刻该带什么上下文
 
 ```
 api.wake.WAKE_SECTIONS
 api.wake.brief
+api.wake.coverageOf
 api.wake.getBrief
 api.wake.keywords
 api.wake.normalizeEvent

@@ -407,20 +407,21 @@ t('2 年没人提 → 才真遗忘，而且原文进了 archive.jsonl', () => {
 });
 
 t('只想起一次 → 卡片延长 30 天，但不会变回清晰', () => {
+  const now = Date.now();
   const mem = {
     episodes: [{
       id: 'x', kind: 'episode', what: '常聊的话题', at: 0,
-      lastRecall: Date.now() - 40 * D, compressed: true, cardedAt: Date.now() - 19 * D,
-      expiresAt: Date.now(), consecutiveDays: 1, longTerm: false,
+      lastRecall: now - 40 * D, compressed: true, cardedAt: now - 19 * D,
+      expiresAt: now, consecutiveDays: 1, longTerm: false,
     }],
     imagination: [], facts: {}, impressions: {}, forgotten: [], cards: [],
   };
   const base = mem.episodes[0].expiresAt;
-  B.touchByIds(mem, ['x'], Date.now());
+  B.touchByIds(mem, ['x'], now);
   const after = mem.episodes[0].expiresAt;
   if (after - base !== 30 * D) throw new Error(`只延了 ${(after - base) / D} 天`);
   if (!mem.episodes[0].compressed) throw new Error('细节已经丢了，不该假装变回清晰');
-  B.settle(mem, Date.now() + 29 * D);
+  B.settle(mem, now + 29 * D);
   if (!mem.episodes.length) throw new Error('续命期内被忘了');
 });
 

@@ -60,14 +60,49 @@ t('同场景同做法 → 置信度上升，不重复造经验', () => {
 
 console.log('\n── 原则层 ──');
 
-t('2 条不压，3 条才压成原则', () => {
+t('同一条规则不会在唤醒里出现两次', () => {
+  const tmp = fresh('dedupe');
+  const b = brain.exportBrain('dedupe');
+  b.thinking.experiences = [
+    { id: 'e1', move: '说完就停，别总结', keys: ['猫'], status: 'active', confidence: 0.5, at: Date.now() },
+    { id: 'e2', move: '说完就停，别总结', keys: ['猫'], status: 'active', confidence: 0.5, at: Date.now() },
+  ];
+  b.thinking.principles = [
+    { id: 'p1', rule: '说完就停，别总结', scope: ['猫'], evidence: ['e1', 'e2'], confidence: 0.7, status: 'active', at: 1 },
+    { id: 'p2', rule: '说完就停，别总结', scope: ['猫'], evidence: ['e1', 'e2'], confidence: 0.7, status: 'active', at: 2 },
+  ];
+  b.thinking.opinions = [];
+  brain.importBrain(b);
+  brain.forgetCache('dedupe');
+  const w = brain.wakeLine('dedupe', { who: 'p', text: '猫猫好可爱' });
+  const count = (w.match(/说完就停/g) || []).length;
+  ok(count <= 1, '重复了 ' + count + ' 次');
+});
+
+t('一条经验保留多条命中规则', () => {
+  fresh('multi');
+  const r = brain.learnTurn('multi', {
+    draft: '1. 别熬夜\n2. 早点睡\n总之希望能帮到你。',
+    final: '谁惹的？',
+    scene: '甲说累',
+    model: 'V4.1',
+  });
+  ok(r.experience.moves.length >= 2, '只留了第一条规则：' + JSON.stringify(r.experience.moves));
+  brain.learnTurn('multi', {
+    draft: '1. 别熬夜\n2. 早点睡\n总之希望能帮到你。',
+    final: '谁惹的？',
+    scene: '乙说累',
+    model: 'V4.1',
+  });
+  ok(brain.thinkingOf('multi').metrics.principles >= 2, '多规则没各压成原则');
+});
+
+t('2 条同类经验就压成原则（3.1 降低门槛）', () => {
   fresh('d');
   learn('d', '甲说累');
   learn('d', '乙说累');
-  eq(brain.thinkingOf('d').metrics.principles, 0);
-  learn('d', '丙说累');
-  eq(brain.thinkingOf('d').metrics.principles, 1);
-  ok(brain.thinkingOf('d').metrics.assets >= 5, '资产');
+  ok(brain.thinkingOf('d').metrics.principles >= 1);
+  ok(brain.thinkingOf('d').metrics.assets >= 4, '资产');
 });
 
 t('原则退役：证据被人工判 same 后，原则自动 stale', () => {
@@ -136,6 +171,8 @@ t('3.1 原则长出观点，唤醒能看见', () => {
   ok(th.metrics.opinions >= 1, '指标没观点');
   const w = brain.wakeLine('op', { who: 'p', text: '猫猫今天好可爱' });
   ok(w.includes('[她怎么看]'), '唤醒里没有观点：' + w.slice(0, 120));
+  brain.forgetCache('op');
+  ok(brain.thinkingOf('op').opinions.length >= 1, '重启后观点丢了');
 });
 
 t('原则只在情境命中时注入（不再无条件塞）', () => {

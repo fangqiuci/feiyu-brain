@@ -286,7 +286,7 @@ node scripts/release.mjs
 产物：
 
 ```
-dist/feiyu-brain-3.1.0.tgz
+dist/feiyu-brain-3.1.1.tgz
 dist/astrbot_plugin_feiyu_brain.zip
 dist/dafeiyu-feiyu-brain-A.zip
 ```

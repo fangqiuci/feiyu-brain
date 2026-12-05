@@ -1,0 +1,3 @@
+a14e6fa27f551ce6c98509c11ff5896c0db7ba2f89cea4ab32c3cf6d6157848b  payload/lib\dsh-plugin.mjs
+0e734d362cce09ded235344e362173e45a3ce271b9163a6497008ca37c5a05ee  payload/lib\chat.mjs
+7858ffd231d9b468eb3c610e9bd9dce8835a24d7c2076fee86a4f6a10138e4c0  payload/adapters\universal.js

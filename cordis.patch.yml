@@ -14,6 +14,11 @@
       config:
         brainId: default
 
+        # DSH 自动接脑：用户消息进 inbox 时 observe，每一步用 wakeLine 动态注入 system prompt。
+        # 不需要模型自己记得调 feiyu_wake；设为 false 可退回纯工具模式。
+        autoInject: true
+        autoObserve: true
+
         # 她的档案放哪。
         # 留空 = 环境变量 FEIYU_DATA_DIR；再没有就按包位置推——
         #   仓库内开发 → <仓库>/state

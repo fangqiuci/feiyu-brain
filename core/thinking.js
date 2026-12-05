@@ -113,7 +113,9 @@ export function diffToExperience({ draft = '', final = '', scene = '', model = '
     scene: sc.text,
     keys: sc.keys,
     move: moves[0],
+    moves: [...new Set(moves)],
     anti: anti[0],
+    antiRules: [...new Set(anti)],
     features: { ...features },
     evidence: [{ draft: d.slice(0, 120), final: f.slice(0, 120), at: Date.now() }],
     confidence: 0.35,
@@ -162,6 +164,8 @@ export function learnTurn(brain, { draft = '', final = '', scene = '', who = '',
 
   const same = t.experiences.find((e) => e.status === 'active' && sim(e.scene, exp.scene) > 0.55 && e.move === exp.move);
   if (same) {
+    same.moves = [...new Set([...(same.moves ?? [same.move]), ...(exp.moves ?? [exp.move])])].filter(Boolean);
+    same.antiRules = [...new Set([...(same.antiRules ?? [same.anti]), ...(exp.antiRules ?? [exp.anti])])].filter(Boolean);
     const lastFinal = String(same.evidence?.[same.evidence.length - 1]?.final ?? '');
     // 同一个场景、同一条规则，但说法相反：不合并，保留第二种说法
     if (lastFinal && sim(lastFinal, f) < 0.45) {
@@ -195,13 +199,15 @@ export function consolidate(brain) {
   const groups = new Map();
   for (const e of t.experiences) {
     if (e.status !== 'active') continue;
-    const key = e.move;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(e);
+    for (const move of (Array.isArray(e.moves) && e.moves.length ? e.moves : [e.move])) {
+      if (!move) continue;
+      if (!groups.has(move)) groups.set(move, []);
+      groups.get(move).push(e);
+    }
   }
 
   for (const [move, list] of groups) {
-    if (list.length < 3) continue;
+    if (list.length < 2) continue;
     const keys = new Map();
     for (const e of list) for (const k of e.keys ?? []) keys.set(k, (keys.get(k) ?? 0) + 1);
     const scope = [...keys.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k]) => k);
@@ -209,11 +215,14 @@ export function consolidate(brain) {
     const existing = t.principles.find((p) => p.rule === move && p.status === 'active');
     const evidence = list.slice(-8).map((e) => e.id);
     if (existing) {
-      existing.confidence = Math.max(Number(existing.confidence ?? 0), confidence);
+      const grew = list.length > Number(existing.count ?? 0) || evidence.length > (existing.evidence?.length ?? 0);
       existing.scope = scope;
       existing.evidence = evidence;
       existing.count = list.length;
-      existing.at = Date.now();
+      if (grew) {
+        existing.confidence = Math.min(0.9, Number(existing.confidence ?? confidence) + 0.02);
+        existing.at = Date.now();
+      }
     } else {
       t.principles.push({
         id: 'pr_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
@@ -244,50 +253,83 @@ export function consolidate(brain) {
 
 /* ── 观点层（3.1）：原则之间形成“她怎么看世界” ─────── */
 const OPINION_AXES = [
-  { axis: 'restraint', test: /别总结|说完就停|别列点|口语|别客服腔|说短一点/, stance: '话不必说满，留白比解释更像她。' },
-  { axis: 'contact', test: /接情绪|问题抛回|先接/, stance: '先接住人，再处理事。' },
-  { axis: 'boundary', test: /不确定|不知道|别硬答|别硬扛/, stance: '不知道就说不知道，不硬撑。' },
+  { axis: 'restraint', test: /别总结|说完就停|别列点|口语|别客服腔|说短一点/ },
+  { axis: 'contact', test: /接情绪|问题抛回|先接/ },
+  { axis: 'boundary', test: /不确定|不知道|别硬答|别硬扛/ },
 ];
 
 /**
- * 同类原则 >=2 条 → 压成一条观点。
+ * 同轴原则 >=2 条 → 压成一条观点。
  * 观点不是“更长的原则”，是原则之间共同指向的看世界方式。
+ *
+ * 3.1.1 起按 scope 分组：她怕猫、她怕工作，会形成不同的观点，
+ * 不再永远只有 restraint / contact / boundary 三句写死文案。
  */
 export function consolidateOpinions(brain) {
   const t = initThinking(brain);
   const active = t.principles.filter((p) => p.status === 'active');
+  const nextIds = new Set();
+
   for (const ax of OPINION_AXES) {
     const basis = active.filter((p) => ax.test.test(String(p.rule ?? '')));
     if (basis.length < 2) continue;
-    const scope = [...new Set(basis.flatMap((p) => p.scope ?? []))].slice(0, 6);
-    const confidence = Math.min(0.92, basis.reduce((n, p) => n + Number(p.confidence ?? 0.5), 0) / basis.length + 0.06);
-    const existing = t.opinions.find((o) => o.axis === ax.axis);
-    const evidence = basis.map((p) => p.id).slice(-12);
-    if (existing) {
-      existing.rule = ax.stance;
-      existing.scope = scope;
-      existing.basis = evidence;
-      existing.count = basis.length;
-      existing.confidence = Number(Math.max(Number(existing.confidence ?? 0), confidence).toFixed(3));
-      existing.status = 'active';
-      existing.at = Date.now();
-    } else {
-      t.opinions.push({
-        id: 'op_' + ax.axis,
-        axis: ax.axis,
-        rule: ax.stance,
-        scope,
-        basis: evidence,
-        count: basis.length,
-        confidence: Number(confidence.toFixed(3)),
-        status: 'active',
-        at: Date.now(),
-      });
+
+    // 每个 scope token 一组；没有共享 token 时退回全轴一组
+    const groups = new Map();
+    for (const p of basis) {
+      for (const key of [...new Set((p.scope ?? []).filter(Boolean))]) {
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(p);
+      }
+    }
+    for (const [key, list] of [...groups.entries()]) {
+      if (list.length < 2) groups.delete(key);
+    }
+    if (!groups.size) groups.set('_all', basis);
+
+    for (const [key, list] of groups) {
+      const uniq = [...new Map(list.map((p) => [p.id, p])).values()];
+      if (uniq.length < 2) continue;
+      const id = key === '_all' ? `op_${ax.axis}` : `op_${ax.axis}_${encodeURIComponent(key)}`;
+      nextIds.add(id);
+      const moves = [...new Set(uniq.map((p) => String(p.rule ?? '')).filter(Boolean))].slice(0, 3);
+      const prefix = key === '_all' ? '她更愿意' : `在「${key}」这类情境里，她更愿意`;
+      const rule = (prefix + moves.join('、') + '。').slice(0, 120);
+      const confidence = Math.min(0.92, uniq.reduce((n, p) => n + Number(p.confidence ?? 0.5), 0) / uniq.length + 0.06);
+      const scope = key === '_all' ? [...new Set(uniq.flatMap((p) => p.scope ?? []))].slice(0, 6) : [key];
+      const evidence = uniq.map((p) => p.id).slice(-12);
+      const existing = t.opinions.find((o) => o.id === id);
+      if (existing) {
+        const grew = uniq.length > Number(existing.count ?? 0) || evidence.length > (existing.basis?.length ?? 0);
+        existing.rule = rule;
+        existing.scope = scope;
+        existing.basis = evidence;
+        existing.count = uniq.length;
+        if (grew) {
+          existing.confidence = Math.min(0.92, Number(existing.confidence ?? confidence) + 0.02);
+          existing.at = Date.now();
+        }
+        existing.status = 'active';
+      } else {
+        t.opinions.push({
+          id,
+          axis: ax.axis,
+          rule,
+          scope,
+          basis: evidence,
+          count: uniq.length,
+          confidence: Number(confidence.toFixed(3)),
+          status: 'active',
+          at: Date.now(),
+        });
+      }
     }
   }
-  // 支撑原则不够 / 已退役 → 观点降级
+
+  // 当前原则已经撑不起的旧观点：降级（包括旧版写死的 op_restraint）
   for (const o of t.opinions) {
     if (o.status !== 'active') continue;
+    if (!nextIds.has(o.id)) { o.status = 'stale'; continue; }
     const alive = (o.basis ?? []).filter((id) => t.principles.some((p) => p.id === id && p.status === 'active'));
     if (alive.length < 2) o.status = 'stale';
     else o.basis = alive;
@@ -324,10 +366,17 @@ export function retrieveThinking(brain, cue = '', k = 3) {
     .slice(0, Math.min(2, k));
   const picked = [...opinions.map((x) => x.o), ...principles.map((x) => x.p)];
   const seen = new Set();
-  const uniq = picked.filter((x) => { const key = x.id || x.rule; if (seen.has(key)) return false; seen.add(key); return true; });
+  const uniq = picked.filter((x) => { const key = String(x.rule ?? x.move ?? x.id ?? '').trim(); if (seen.has(key)) return false; seen.add(key); return true; });
   if (uniq.length) {
     const rest = retrieveExperiences(brain, cueText, Math.max(0, k - uniq.length));
-    return [...uniq, ...rest];
+    const out = [], seenOut = new Set();
+    for (const x of [...uniq, ...rest]) {
+      const key = String(x.rule ?? x.move ?? x.id ?? '').trim();
+      if (seenOut.has(key)) continue;
+      seenOut.add(key);
+      out.push(x);
+    }
+    return out;
   }
   return retrieveExperiences(brain, cueText, k);
 }
@@ -366,6 +415,14 @@ export function thinkingSection(brain, cue = '', { framing = false } = {}) {
       .slice(0, 2);
   }
   if (hits.length) {
+    // 同一规则可能同时来自原则/经验；唤醒里只留一次
+    const seenHit = new Set();
+    hits = hits.filter((x) => {
+      const key = String(x.rule ?? x.move ?? x.id ?? '').trim();
+      if (seenHit.has(key)) return false;
+      seenHit.add(key);
+      return true;
+    });
     // 复用率的分母是轮次，不是条数
     t.metrics.reuse = Number(t.metrics.reuse ?? 0) + 1;
     lines.push('【她的思维】');
@@ -740,6 +797,21 @@ export function evolveThinking(brain, { now = Date.now() } = {}) {
     if (next < Number(e.confidence ?? 0.35)) { e.confidence = Number(next.toFixed(3)); decayed += 1; }
   }
   consolidate(brain);
+  // 原则/观点也会随时间变弱；不是只增不减的记账本
+  for (const p of t.principles) {
+    if (p.status !== 'active') continue;
+    const ageDays = Math.max(0, (now - Number(p.at ?? now)) / DAY);
+    if (ageDays < 30) continue;
+    const drop = Math.min(0.15, (ageDays / 365) * 0.1);
+    p.confidence = Number(Math.max(0.2, Number(p.confidence ?? 0.5) - drop).toFixed(3));
+  }
+  for (const o of t.opinions) {
+    if (o.status !== 'active') continue;
+    const ageDays = Math.max(0, (now - Number(o.at ?? now)) / DAY);
+    if (ageDays < 30) continue;
+    const drop = Math.min(0.15, (ageDays / 365) * 0.1);
+    o.confidence = Number(Math.max(0.2, Number(o.confidence ?? 0.5) - drop).toFixed(3));
+  }
   let retired = 0;
   for (const p of t.principles) {
     if (p.status === 'active' && Number(p.confidence ?? 0) < 0.35) { p.status = 'stale'; retired += 1; }

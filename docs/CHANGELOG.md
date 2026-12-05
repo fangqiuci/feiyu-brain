@@ -4,11 +4,33 @@
 
 ---
 
+## 3.1.1（2026-12-05）
+
+**星图点击修复 + 观点层/旧账收口。**
+
+- 星图：按下时记住最近的星，松开就用它开层；不再因为自转导致“按在球上、松手时球转走了”。
+- 人设面板：只保留中间大球可进，点名字/统计/空白不再误触。
+- DSH：新增自动注入适配——用户消息进 inbox 时记 cue，system prompt 动态 section 调 `wakeLine`；不再要求模型自己记得调 `feiyu_wake`，也不污染用户消息历史。
+- 一条经验保留多条命中规则（不再只留 `moves[0]`）；原则门槛降到 2 条同类经验。
+- 观点按 scope 分组，规则从原则文本长出来，不再只有三句写死文案；上限 30 条。
+- 唤醒按 rule 去重，原则/经验同一条规则不再重复出现。
+- `wake` 遇到运行中损坏的 `thinking.json` 也会回写，不只等下一次 learn。
+- `thinkingOf` 返回观点状态 + stale 列表，宿主能看出降级项。
+- `feiyu-brain/lib` 改为真正门面，`import { chat } from 'feiyu-brain/lib'` 现在可用。
+- 情绪：宿主可只给 `kind`（praised / insulted / apology / ignored / reunion / comforted / blamed），不必手算 valence；不猜文本语义。
+- 宿主覆盖率：`coverageOf(id)` + `feiyu_status` 显示观察/唤醒/学习/情绪信号/思维注入比例；`stuckOf` 的旧变量错误已修。
+- 新增 `docs/VALIDATION.md`、`scripts/blind-eval.mjs`、`scripts/blind-report.mjs`：真实闭环覆盖 + 100 轮 A/B 盲测。
+- 新增 `docs/LOGIC.md`：学习/思维/记忆/情绪/人设卡漂移五套逻辑的代码级说明。
+- 新增 `docs/RECOVERY.md` + `scripts/recover-dsh.mjs`：DSH 旧适配漏记时，从会话日志预览/补录真实用户消息；只补记忆，可选补人格权重方向，不伪造思维/情绪。
+- 修复 `test-contract` 30 天断言的时间抖动。
+- AstrBot：新增假宿主测试，真实 main.py 走一遍草稿→终稿→/learn；接进 `check-astrbot`。
+- 观点层：补多进程/合并/淘汰/上限压力测试。
+
 ## 3.1.0（2026-12-05）
 
 **观点层：原则之间形成“她怎么看世界”。**
 
-- 同类原则 ≥2 条压成一条观点（restraint / contact / boundary），带 scope、basis、confidence。
+- 同类原则 ≥2 条压成观点；原则门槛降到 2 条经验，观点按 scope 分组，不再只有三句写死文案。
 - 唤醒只注入情境命中的观点，格式 `[她怎么看]`；不再无条件塞。
 - 观点参与 `thinkingOf` / 指标 / 状态 / 跨进程合并 / 每日演化；近 30 条自动压缩。
 - **AstrBot 学习闭环补上**：`on_llm_response` 留草稿，`on_decorating_result` 拿终稿，回调 `/learn`；宿主不暴露终稿时仍诚实跳过。

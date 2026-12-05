@@ -1,6 +1,6 @@
 {
   "name": "feiyu-brain",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "description": "一颗会变的脑子：自己会冒出念头、认软件的类、会试错；而且能离开 DSH 活。",
   "type": "module",
   "license": "MIT",
@@ -18,13 +18,14 @@
   "main": "./lib/dsh-plugin.mjs",
   "exports": {
     ".": "./lib/dsh-plugin.mjs",
-    "./lib": "./lib/dsh-plugin.mjs",
+    "./lib": "./lib/index.mjs",
     "./adapters": "./adapters/index.js",
     "./adapters/qq-bridge": "./adapters/qq-bridge.js",
     "./adapters/tencent-official": "./adapters/tencent-official.js",
     "./adapters/universal": "./adapters/universal.js",
     "./package.json": "./package.json",
-    "./api": "./lib/api.mjs"
+    "./api": "./lib/api.mjs",
+    "./chat": "./lib/chat.mjs"
   },
   "bin": {
     "feiyu": "./cli.mjs"

@@ -1,0 +1,4 @@
+﻿feiyu-brain DSH auto-inject hotfix
+version: 3.1.1
+date: 2026-12-05
+files: lib/dsh-plugin.mjs, lib/chat.mjs, adapters/universal.js

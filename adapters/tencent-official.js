@@ -8,8 +8,9 @@
 //   import { TencentOfficialAdapter } from 'feiyu-brain/adapters/tencent-official'
 //   const bot = new TencentOfficialAdapter({ appId, clientSecret, intents })
 //   bot.onMessage(async (ev) => {
-//     const { text } = brain.wake(ev)
-//     const reply = await callYourLLM(text)       // 你的模型
+//     brain.observe(ev)                            // 先记经历
+//     const { text } = brain.wake(ev)              // 再取唤醒段
+//     const reply = await callYourLLM(text)        // 你的模型
 //     await bot.reply(ev, reply)
 //   })
 //   await bot.start()

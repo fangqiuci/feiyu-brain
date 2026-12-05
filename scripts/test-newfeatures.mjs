@@ -132,6 +132,27 @@ t('迁移重复提交不重复计数', () => {
   eq(brain.thinkingOf('midem').metrics.judged, 3, 'judged 被重复计数');
 });
 
+t('宿主覆盖率：观察/唤醒/学习/感受都能被数出来', () => {
+  fresh('cov');
+  brain.wakeLine('cov', { who: 'p', text: '在吗' });
+  brain.observe('cov', { sender: 'p', text: '在吗' });
+  brain.learnTurn('cov', { draft: '总之早点睡。', final: '谁惹的？', scene: '在吗' });
+  brain.feel('cov', { kind: 'praised', what: '被夸了' });
+  const c = brain.coverageOf('cov');
+  eq(c.counts.wake, 1); eq(c.counts.observe, 1); eq(c.counts.learn, 1);
+  eq(c.counts.learnWithDiff, 1); eq(c.counts.feelWithSignal, 1);
+  ok(c.rates.observePerWake === 1, '覆盖率算错');
+});
+
+t('情绪：宿主给事件类型也能算 PAD（不必手填 valence）', () => {
+  fresh('ekp');
+  const up = brain.feel('ekp', { kind: 'praised', what: '被夸了' });
+  ok(up.pad[0] > 0, '被夸了却不愉悦：' + up.pad[0]);
+  fresh('ekn');
+  const down = brain.feel('ekn', { kind: 'insulted', what: '被骂了' });
+  ok(down.pad[0] < 0, '被骂了却不难受：' + down.pad[0]);
+});
+
 t('thinking.json 主档坏了用 .bak 并写回', () => {
   const tmp = fresh('theal');
   brain.learnTurn('theal', { draft: '总之早点睡，希望能帮到你。', final: '谁惹的？', scene: '甲说累' });
@@ -142,6 +163,15 @@ t('thinking.json 主档坏了用 .bak 并写回', () => {
   brain.forgetCache('theal');
   ok(brain.thinkingOf('theal').metrics.active >= 1, '备份没被用上');
   ok(JSON.parse(fs.readFileSync(f, 'utf8')).v === 1, '主档没写回');
+});
+
+t('wake 遇到运行中坏档也回写', () => {
+  const tmp = fresh('wakeheal');
+  brain.learnTurn('wakeheal', { draft: '总之早点睡，希望能帮到你。', final: '谁惹的？', scene: '甲说累' });
+  const f = path.join(tmp, 'brains', 'wakeheal', 'thinking.json');
+  fs.writeFileSync(f, '{坏', 'utf8');
+  brain.wakeLine('wakeheal', { who: 'p', text: '甲说累' });
+  ok(JSON.parse(fs.readFileSync(f, 'utf8')).v === 1, 'wake 没回写坏档');
 });
 
 t('thinking.json 被删也能从镜像补回', () => {
