@@ -49,6 +49,14 @@ await t('POST /wake（带 scene / isAtMe）', async () => {
 });
 await t('POST /observe', async () => { const r = await post('/observe', { id: 'default', who: '阿肥', text: '今天见到猫了', app: 'douyin', kind: '动物', reaction: 1 }); if (!r.body?.ok) throw new Error('失败'); });
 await t('POST /feel', async () => { const r = await post('/feel', { id: 'default', valence: -0.6, intensity: 0.7 }); if (r.status >= 500 || !r.body) throw new Error('失败'); });
+await t('POST /calendar today/teach', async () => {
+  const a = await post('/calendar', { id: 'default', action: 'today' });
+  if (!a.body?.ok || !a.body?.date) throw new Error('today 失败');
+  const b = await post('/calendar', { id: 'default', action: 'teach', name: '测试节', meaning: '测试意义' });
+  if (!b.body?.ok) throw new Error('teach 失败');
+  const c = await post('/calendar', { id: 'default', action: 'today' });
+  if (!(c.body?.meanings || []).some((x) => x.name === '测试节' && x.meaning === '测试意义')) throw new Error('教了没记住');
+});
 await t('POST /say', async () => { const r = await post('/say', { id: 'default', who: '阿肥', text: '在吗' }); if (r.status >= 500) throw new Error('5xx'); });
 await t('POST /diary list', async () => { const r = await post('/diary', { id: 'default', action: 'list' }); if (!r.body?.ok) throw new Error('失败'); });
 await t('POST /snapshot list', async () => { const r = await post('/snapshot', { id: 'default', action: 'list' }); if (r.status >= 500) throw new Error('5xx'); });

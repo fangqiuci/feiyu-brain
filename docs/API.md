@@ -1,8 +1,8 @@
-# API 边界（3.1.1）
+# API 边界（3.1.2）
 
 > 由 `node scripts/check-api.mjs --write` 生成，不要手改。
 
-共 219 个导出。
+共 222 个导出。
 
 ## life（16）
 
@@ -240,6 +240,16 @@ api.thinking.reviewFor
 api.thinking.thinkAbout
 api.thinking.thinkFor
 api.thinking.thinkingOf
+```
+
+## calendar（3）
+
+鱼脑里的时间、节日、用户教的意义
+
+```
+api.calendar.calendarToday
+api.calendar.forgetCalendar
+api.calendar.teachCalendar
 ```
 
 ## apps（24）

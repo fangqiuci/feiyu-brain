@@ -100,6 +100,7 @@ for (const m of readme.matchAll(/(\d+)\s*个\*?\*?工具/g)) {
   feiyu_migrate: { action: 'status' },
     feiyu_status: {}, feiyu_wake: {}, feiyu_observe: { text: '今天被夸了' }, feiyu_tick: {},
     feiyu_feel: { text: '被骂了', valence: -0.8 }, feiyu_capability: { action: 'list' },
+    feiyu_calendar: { action: 'today' },
     feiyu_intent: { text: '在吗' }, feiyu_plan: { action: 'start', goal: '刷会儿抖音' },
     feiyu_pulse: {}, feiyu_act: { action: 'now' }, feiyu_emotion: { action: 'why' }, feiyu_mind: { action: 'list' }, feiyu_lint: {},
     feiyu_snapshot: { action: 'list' }, feiyu_diary: { action: 'read' }, feiyu_app: { action: 'screenshot' },

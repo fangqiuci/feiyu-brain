@@ -4,6 +4,22 @@
 
 ---
 
+## 3.1.2（2026-12-05）
+
+**补录落盘修复。**
+
+- `importEpisodes` 使用历史时间戳时，以前只进内存：`saveBrain` 的 `_shardAt` 过滤会把它从 `brain.json` 删掉，却没写进 `years/*.jsonl`；审计显示“导入 N”，实际 recovery 条目为 0。
+- 现在导入时直接 `appendYearShard`，并标记 `_sharded`；重启后从年档读回，真正可检索。
+- 新增回归测试：历史 `at` 补录 → 年档有内容 → `forgetCache` 重载还在。
+- 3.1.1 的 DSH 自动注入/CLI/universal 修复不变。
+- 新增 MaiBot（麦麦）原生适配：`chat.receive.before_process` → observe，`maisaka.replyer.before_request` → wake/extra_prompt；含假宿主测试、manifest 检查、打包脚本。
+- 新增 `docs/HOSTS.md` 宿主矩阵：说明“所有平台”用 HTTP 边车兜底，原生只做已验证宿主。
+- 思维层注入强化：`wakeLine` 顺序改为 persona → self → thinking → 当前状态；thinking 与 persona/stuck 一样不参与预算裁剪；新增强指令“先按判断再开口，不要先想一版再用它审”。
+- 思维空窗也保留 `【她的思维】`，明确写“这轮没有命中旧判断”，不伪造原则；真实命中与空窗分开计数。
+- 思维采纳核对：记录上一轮实际注入的规则，用 `reviewDraft` 的机器可判规则核对 final；指标增加注入/采纳/撞规则/采纳率。只检查可判规则，不做语义宣称。
+- 思维改为静态协议 + 动态判断：静态短协议每轮都在；动态最多 1/2/3 条，由 `thinkingPolicy` 控制；没命中不再塞空窗提示。
+- 鱼脑时间/节日：知道几点、几号、周几、今天什么节日（只名字）；意义问用户、教了落盘、重启还在；不访问外部日历。新增 `feiyu_calendar` 工具与 `POST /calendar`。
+
 ## 3.1.1（2026-12-05）
 
 **星图点击修复 + 观点层/旧账收口。**

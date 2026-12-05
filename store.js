@@ -682,7 +682,7 @@ function saveBrainUnlocked(brain, { merge = false } = {}) {
   // 只追加"上次之后新增的"，不再整份重写（原实现每条都要重写整年）
   const eps = Array.isArray(brain.memory?.episodes) ? brain.memory.episodes : [];
   const shardAt = Number(brain.meta?._shardAt ?? 0);
-  const fresh = eps.filter((e) => Number(e?.at ?? 0) > shardAt);
+  const fresh = eps.filter((e) => !e?._sharded && Number(e?.at ?? 0) > shardAt);
   if (fresh.length) {
     const byYearFresh = new Map();
     for (const e of fresh) {

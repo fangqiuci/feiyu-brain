@@ -52,3 +52,7 @@
 
         # 情绪双源仲裁：brain（脑说了算）| host（宿主说了算，feel 只算不写）| blend（各一半）
         moodPolicy: brain
+
+        # 思维动态规则：compact 1 条 / standard 2 条 / deep 3 条
+        # 静态协议始终在，不因省 token 把思维层整个关掉。
+        thinkingPolicy: standard

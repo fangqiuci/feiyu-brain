@@ -65,14 +65,16 @@ DSH 插件现在会自动接：用户消息进 inbox 时 `observe`，每一步�
 > 要验“她是不是真的被用上了”？看 [docs/VALIDATION.md](docs/VALIDATION.md)：宿主覆盖率 + 100 轮盲测。
 > 想看她怎么学、怎么想、怎么记、怎么感受、人设怎么漂？[docs/LOGIC.md](docs/LOGIC.md)。
 > DSH 旧适配漏记的那段聊天怎么补？[docs/RECOVERY.md](docs/RECOVERY.md)。
+> 各宿主怎么接？[docs/HOSTS.md](docs/HOSTS.md)：DSH / AstrBot / MaiBot / OneBot / 通用 HTTP。
+> 鱼怎么知道时间和节日？[docs/CALENDAR.md](docs/CALENDAR.md)。
 
 ## 三件要知道的事
 
 **① 默认只给脑子，不给手。**
 
 ```
-kernel（默认）21 个工具：不碰你的设备
-full            22 个：多一个 feiyu_app（开程序、截屏）
+kernel（默认）22 个工具：不碰你的设备
+full            23 个：多一个 feiyu_app（开程序、截屏）
 ```
 
 要手就写 `mode: 'full'`。**这不是缺功能，是 1.7 起的分工。**
@@ -152,7 +154,7 @@ feiyu_capability({ action:'add', name:'send_message', description:'往会话发�
 | 模式 | 谁用 | 注册什么 | 会不会碰你的设备 |
 |---|---|---|---|
 | **kernel**（默认） | 已有完整 bot（aurorabot / fish-soul / 自己的） | 20 个：状态 / 记忆 / 思维 / 意图 / 计划 | **不碰** |
-| **full** | 自己没有 bot，想开箱就能动 | 22 个：多一个 `feiyu_app`（开程序、截屏） | 会，但危险动作要批准 |
+| **full** | 自己没有 bot，想开箱就能动 | 23 个：多一个 `feiyu_app`（开程序、截屏） | 会，但危险动作要批准 |
 
 ```js
 dsh.plugin('feiyu-brain', { mode: 'full' })   // 想要那只手才开
@@ -162,7 +164,7 @@ dsh.plugin('feiyu-brain', { mode: 'full' })   // 想要那只手才开
 
 ---
 
-插件形态默认注册 **21 个**工具（`mode:'full'` 时 22 个）。
+插件形态默认注册 **22 个**工具（`mode:'full'` 时 23 个）。
 
 | 工具 | 干什么 | 模式 |
 |---|---|---|
@@ -172,6 +174,7 @@ dsh.plugin('feiyu-brain', { mode: 'full' })   // 想要那只手才开
 | `feiyu_observe` | 记一次经历（`evolve:false` 时只记不改人设） | both |
 | `feiyu_tick` | 每日结算（衰减 / 遗忘 / 蜕皮） | both |
 | `feiyu_feel` | 对一件事产生感受（OCC 评价 → 五条激素 → PAD → 找词） | both |
+| `feiyu_calendar` | 鱼脑里的时间/节日：今天几号、周几、什么节日；只会名字，意义问用户教 | both |
 | `feiyu_capability` | **宿主告诉脑子"我会哪些工具"** | both |
 | `feiyu_intent` | **她想做什么**：出一份意图（调哪个工具、为什么），不自己执行 | both |
 | `feiyu_plan` | **多步计划**：拆成几步，每步回喂结果再决定下一步 | both |
@@ -294,6 +297,8 @@ observe('default', { who, text }, { evolve: false });
 ```js
 wakeLine('default', cue, { sections: ['mood'] })   // 约 20~40 字
 feiyu_feel({ valence: -0.8, intensity: 0.7 })      // 有情绪余温，不会每轮归零
+feiyu_calendar({ action: 'today' })                 // 今天几点、什么节日（只知道名字）
+feiyu_calendar({ action: 'teach', name: '圣诞节', meaning: '家里人一起吃饭的日子' })
 ```
 
 ### ④ 只当身体

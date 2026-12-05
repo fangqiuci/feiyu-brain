@@ -16,6 +16,7 @@ import { brief, decay, evolve, shed, weightReport, shellSummary, recentShift, sp
 import { styleVector, flowLevel, flowName, hashTraits, mulberry32 } from './core/derive.js';
 import { createBody, chooseBody, bodyLine, canDo, hasCapability, CAPABILITY, BODY_KINDS, BODY_PROFILES, recordAction } from './core/body.js';
 import { moodResidue } from './core/clock.js';
+import { DEFAULT_TZ, timeParts, todayInfo, festivalsFor, isTimeQuestion } from './core/calendar.js';
 import { expressiveness, expressLine, topicFit } from './core/audience.js';
 import { desireToReply, desireLine } from './core/desire.js';
 import { motivation, behaviorVector, DIMS } from './core/need.js';
@@ -56,6 +57,7 @@ function clearStuck(brain) {
 import { judgeValue, pendJudgment, settleJudgment, pendingJudgments } from './core/value.js';
 import {
   initThinking, learnTurn as learnTurnRaw, retrieveThinking, thinkingSection,
+  THINK_STATIC, THINK_LIMITS,
   coldStartDilemmas, coldStartFor as coldStartForRaw, absorbColdStart, migratePlan, migrateSubmit,
   thinkingMetrics, thinkingSummary, recordModel as recordModelRaw,
   mergeThinking,
@@ -83,6 +85,7 @@ import {
   setDataDir, setRoleDir, dataDir, roleDir, brainDir, dataDirSource, isDataDirInsidePackage,
   setEpisodeWindow, episodeWindow, readYear, listYears, rotateArchive, withLock, assertSafeBrainId,
   cardHash, readThinkingFile, writeThinkingFile, thinkingFile,
+  appendYearShard,
 } from './store.js';
 
 const DEFAULT_ID = 'default';
@@ -97,6 +100,7 @@ let forgetDays = 730;          // 卡片期：2 年没人提 → 遗忘
 let briefChars = 300;
 let briefRules = 0.25;   // 规章在 brief 里的配额；0 = 一条都不要          // 「此刻的她」多长；老鱼可以调大
 let maxEpisodes = 5000;        // 脑里最多存多少条，超了最老的压卡片
+let thinkingPolicy = 'standard'; // compact 1 / standard 2 / deep 3 条动态规则
 
 function nowMs() {
   return Date.now();
@@ -134,6 +138,7 @@ function logOnce(msg) {
 export function configure({ id: cfgId = DEFAULT_ID, hormoneMap: hm = null, hormoneHalfLife: hl = null,
   dataDir: d, roleDir: r, shadow, ttl, mood, ttlPolicy: ttlPolicyIn, moodPolicy: moodPolicyIn, briefRules: br,
   compressDays: cd, forgetDays: fd, briefChars: bc, maxEpisodes: me,
+  thinkingPolicy: tp,
 } = {}) {
   // 配置里常写 ttlPolicy / moodPolicy，老代码写 ttl / mood —— 两个名字都认
   if (ttl === undefined && ttlPolicyIn !== undefined) ttl = ttlPolicyIn;
@@ -160,6 +165,7 @@ export function configure({ id: cfgId = DEFAULT_ID, hormoneMap: hm = null, hormo
   if (Number.isFinite(bc) && bc >= 100) briefChars = Math.floor(bc);
   if (br) briefRules = br === 'drop' ? 0 : 0.25;
   if (Number.isFinite(me) && me >= 100) maxEpisodes = Math.floor(me);
+  if (tp && Object.prototype.hasOwnProperty.call(THINK_LIMITS, tp)) thinkingPolicy = tp;
 }
 
 export function runtimeOptions() {
@@ -171,6 +177,7 @@ export function runtimeOptions() {
     forgetDays,
     briefChars,
     maxEpisodes,
+    thinkingPolicy,
     dataDir: dataDir(),
     dataDirSource: dataDirSource(),
     dataDirInsidePackage: isDataDirInsidePackage(),
@@ -358,6 +365,17 @@ export function birth({ id = DEFAULT_ID, relation = 'parent', address = '', card
     vocab: {},
     // 身体：手机 / 平板 / 电脑。没指定就按人设算——好动的摸手机，爱折腾的开电脑。
     body: createBody({ kind: body ?? chooseBody(traits, {}, mulberry32(hashTraits(traits))) }),
+    clock: {
+      tz: DEFAULT_TZ,
+      lastSeenAt: 0,
+      lastDay: '',
+      lastTimeLineAt: 0,
+    },
+    calendar: {
+      meanings: {},
+      asked: {},
+      pending: null,
+    },
     patience: 1,
     meta: {
       lastSettle: nowMs(),
@@ -427,9 +445,172 @@ export function getBrief(id = DEFAULT_ID) {
  * sections 可选：persona / flow / body / mood / memory / search
  * budget 是**总字数上限**，超了就从低优先级的段开始砍（persona 保底不砍）。
  */
-export const WAKE_SECTIONS = ['persona', 'self', 'desire', 'thought', 'hunger', 'voice', 'thinking', 'wants', 'expect', 'threads', 'relation', 'bond', 'concept', 'flow', 'body', 'mood', 'recent', 'memory', 'exchange', 'search', 'stuck'];
-/** 预算不够时的砍法：越靠后越先砍 */
-const WAKE_PRIORITY = ['persona', 'self', 'desire', 'thought', 'hunger', 'voice', 'thinking', 'wants', 'expect', 'threads', 'relation', 'concept', 'bond', 'mood', 'recent', 'flow', 'memory', 'exchange', 'body', 'search', 'stuck'];
+function calendarState(brain) {
+  brain.clock = brain.clock ?? {};
+  if (!brain.clock.tz) brain.clock.tz = DEFAULT_TZ;
+  brain.calendar = brain.calendar ?? {};
+  if (!brain.calendar.meanings || typeof brain.calendar.meanings !== 'object') brain.calendar.meanings = {};
+  if (!brain.calendar.asked || typeof brain.calendar.asked !== 'object') brain.calendar.asked = {};
+  return brain.calendar;
+}
+
+/** 今天该出现的节日：内置名字 + 用户自己教过的日子。 */
+function calendarFestivalsFor(brain, info) {
+  const st = calendarState(brain);
+  const out = [...(info.festivals ?? [])];
+  for (const m of Object.values(st.meanings)) {
+    if (!m?.name) continue;
+    const date = String(m.date ?? '');
+    const hit = m.recurrence === 'once' ? date === info.date : date.slice(5) === info.md;
+    if (!hit) continue;
+    out.push({ name: m.name, calendar: 'user', dateKey: date, meaning: m.meaning, learned: true });
+  }
+  const seen = new Set();
+  return out.filter((x) => (seen.has(x.name) ? false : (seen.add(x.name), true)));
+}
+
+/** 今天的日期 / 时间 / 节日 + 她学过的意义。只读，不写盘。 */
+export function calendarToday(id = DEFAULT_ID, { now = nowMs() } = {}) {
+  const b = ensureBrain(id);
+  const st = calendarState(b);
+  const info = todayInfo({ now, tz: b.clock.tz });
+  const festivals = calendarFestivalsFor(b, info).map((f) => ({
+    ...f,
+    meaning: String(st.meanings[f.name]?.meaning ?? ''),
+    learned: Boolean(st.meanings[f.name]?.meaning),
+  }));
+  return {
+    ok: true,
+    date: info.date,
+    timeText: info.timeText,
+    weekday: info.weekday,
+    tz: info.tz,
+    lunar: info.lunar,
+    festivals,
+    meanings: Object.values(st.meanings),
+    pending: st.pending ?? null,
+  };
+}
+
+/** 用户教一个日子的意义。默认按名字记成每年重复。 */
+export function teachCalendar(id = DEFAULT_ID, { date = '', name = '', meaning = '', recurrence = 'yearly', now = nowMs() } = {}) {
+  const b = ensureBrain(id);
+  const st = calendarState(b);
+  const text = String(meaning ?? '').trim().slice(0, 240);
+  if (!text) return { ok: false, error: '意义不能为空' };
+  let day = String(date ?? '').trim();
+  if (!day) day = todayInfo({ now, tz: b.clock.tz }).date;
+  let nm = String(name ?? '').trim();
+  if (!nm) {
+    const f = todayInfo({ now, tz: b.clock.tz }).festivals[0];
+    nm = f?.name ?? '';
+  }
+  if (!nm) return { ok: false, error: '今天没有可教的节日，请传 name' };
+  const once = recurrence === 'once';
+  st.meanings[nm] = {
+    name: nm,
+    meaning: text,
+    date: day,
+    recurrence: once ? 'once' : 'yearly',
+    source: 'user',
+    confidence: 1,
+    learnedAt: now,
+  };
+  if (st.pending?.name === nm) st.pending = null;
+  saveBrain(b);
+  appendAudit(id, { kind: 'calendar-teach', name: nm, date: day, recurrence: once ? 'once' : 'yearly' });
+  return { ok: true, name: nm, date: day, meaning: text, recurrence: once ? 'once' : 'yearly' };
+}
+
+export function forgetCalendar(id = DEFAULT_ID, { name = '' } = {}) {
+  const b = ensureBrain(id);
+  const st = calendarState(b);
+  const nm = String(name ?? '').trim();
+  if (!nm || !st.meanings[nm]) return { ok: false, error: '没有这条节日意义' };
+  delete st.meanings[nm];
+  saveBrain(b);
+  appendAudit(id, { kind: 'calendar-forget', name: nm });
+  return { ok: true, name: nm };
+}
+
+/** 她在问“今天是什么日子”，用户下一句回答时自动记成候选意义。
+ *  只收像回答的短句，不把“今天好累”当节日意义。 */
+function learnCalendarAnswer(brain, text, at = nowMs()) {
+  const st = calendarState(brain);
+  const p = st.pending;
+  if (!p?.name || !p?.date) return null;
+  if (Math.abs(at - Number(p.askedAt ?? 0)) > 2 * 86400000) return null;
+  const t = String(text ?? '').trim();
+  if (t.length < 2 || t.length > 120) return null;
+  if (/[?？]$/.test(t)) return null;
+  if (!/^(是|就是|意思是|因为|为了|纪念|我们|家里|那天|这个|它|吃|不|没有|并不)/.test(t)) return null;
+  st.meanings[p.name] = {
+    name: p.name,
+    meaning: t,
+    date: p.date,
+    recurrence: 'yearly',
+    source: 'user',
+    confidence: 0.6,
+    learnedAt: at,
+    pendingConfirm: true,
+  };
+  st.pending = null;
+  appendAudit(brain.id, { kind: 'calendar-learned', name: p.name, date: p.date, confidence: 0.6 });
+  return { name: p.name, meaning: t };
+}
+
+/** 拼今天的时间/节日段。只在跨天、时间过期或用户问时间时出现。 */
+function calendarWakeLines(brain, cue = '', now = nowMs()) {
+  const st = calendarState(brain);
+  const info = todayInfo({ now, tz: brain.clock.tz });
+  const timeQ = isTimeQuestion(cue);
+  const dayChanged = brain.clock.lastDay !== info.date;
+  const stale = !Number(brain.clock.lastTimeLineAt) || now - Number(brain.clock.lastTimeLineAt) > 60 * 60 * 1000;
+  const seg = {};
+  let changed = false;
+
+  if (dayChanged || timeQ || stale) {
+    seg.time = `【时间】${info.timeText}`;
+    brain.clock.lastTimeLineAt = now;
+    changed = true;
+  }
+
+  if (dayChanged || timeQ) {
+    brain.clock.lastDay = info.date;
+    changed = true;
+    const fests = calendarFestivalsFor(brain, info);
+    if (fests.length) {
+      const known = [];
+      const unknown = [];
+      for (const f of fests) {
+        const m = st.meanings[f.name];
+        if (m?.meaning) known.push(`${f.name}：${m.meaning}`);
+        else unknown.push(f.name);
+      }
+      const bits = [];
+      if (known.length) bits.push(known.join('；'));
+      if (unknown.length) bits.push(`${unknown.join('、')}（只知道名字，不知道意义）`);
+      seg.today = `【今天】${bits.join('；')}`;
+      // 只问一次；下一轮不追问
+      if (unknown.length && !st.asked[info.date]) {
+        st.asked[info.date] = now;
+        st.pending = { date: info.date, name: unknown[0], askedAt: now };
+        seg.ask = `【想问】${unknown[0]}对你来说是什么日子？你告诉我，我就记住。`;
+        changed = true;
+      }
+    }
+  }
+
+  brain.clock.lastSeenAt = now;
+  if (changed) {
+    try { saveBrain(brain); } catch { /* 时间没存上不影响说话 */ }
+  }
+  return seg;
+}
+
+export const WAKE_SECTIONS = ['persona', 'self', 'desire', 'thought', 'hunger', 'voice', 'thinking', 'time', 'today', 'ask', 'wants', 'expect', 'threads', 'relation', 'bond', 'concept', 'flow', 'body', 'mood', 'recent', 'memory', 'exchange', 'search', 'stuck'];
+/** 预算不够时的砍法：越靠后越先砍。thinking 紧跟身份，且不参与预算裁剪。 */
+const WAKE_PRIORITY = ['persona', 'self', 'thinking', 'time', 'today', 'ask', 'desire', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'concept', 'bond', 'mood', 'recent', 'flow', 'memory', 'exchange', 'body', 'search', 'stuck'];
 
 /**
  * 把唤醒拆成两块：身份（人设卡+此刻）和判断（思维层）。
@@ -443,8 +624,16 @@ export function wakeParts(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   const identity = wakeLine(id, eventOrCue, { ...opts, sections: all.length ? all : ['persona'] });
   const cue = eventOrCue?.who !== undefined ? eventOrCue : toCue(eventOrCue);
   const text = typeof cue === 'string' ? cue : (cue?.text ?? cue?.words ?? '');
-  const th = thinkingSection(b, text, { framing: true });
-  return { identity, thinking: th.text, hits: th.hits };
+  const th = thinkingSection(b, text, { limit: THINK_LIMITS[thinkingPolicy] ?? 2 });
+  const dynamic = th.text.replace(/^【她的思维】\s*\n?/, '').trim();
+  noteThinkingInjection(b, text, th);
+  return {
+    identity,
+    thinking: THINK_STATIC + (dynamic ? '\n' + dynamic : ''),
+    static: THINK_STATIC,
+    dynamic,
+    hits: th.hits,
+  };
 }
 
 /**
@@ -476,6 +665,19 @@ function bumpHost(brain, key) {
   } catch { /* 统计失败不影响主流程 */ }
 }
 
+function noteThinkingInjection(brain, cue, th) {
+  try {
+    if (!th?.text) return;
+    brain.meta = brain.meta ?? {};
+    brain.meta.lastThinking = {
+      at: Date.now(),
+      cue: String(cue ?? '').slice(0, 80),
+      rules: Array.isArray(th.rules) ? th.rules.slice(0, 6) : [],
+      empty: Boolean(th.empty),
+    };
+  } catch { /* 记录失败不影响唤醒 */ }
+}
+
 export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   const brain = ensureBrain(id);
   bumpHost(brain, 'wake');
@@ -487,6 +689,7 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
     : new Set(WAKE_SECTIONS);
   // 100 年时旧版会拼到 900 字；默认给个上限，宿主仍可自己传 budget
   const budget = Number.isFinite(opts?.budget) ? Number(opts.budget) : 700;
+  const at = Number.isFinite(opts?.now) ? Number(opts.now) : nowMs();
 
   const level = flowLevel(brain.state, { boredom: brain.drive.boredom });
   brain.state.flow = level;
@@ -512,6 +715,17 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   // 「我是谁」——会跟着经历长的那一句
   const nar = brain.self?.narrativeText ?? brain.self?.narrative;
   if (nar) seg.self = `【我是谁】${nar}`;
+
+  // 时间 / 节日：只在跨天、时间过期或用户问时间时出现，避免每轮烧 token
+  if (want.has('time') || want.has('today') || want.has('ask')) {
+    try {
+      const cueText = typeof eventOrCue === 'string' ? eventOrCue : (eventOrCue?.text ?? eventOrCue?.words ?? '');
+      const cal = calendarWakeLines(brain, cueText, at);
+      for (const k of ['time', 'today', 'ask']) {
+        if (want.has(k) && cal[k]) seg[k] = cal[k];
+      }
+    } catch { /* 日历失败不影响唤醒 */ }
+  }
 
   // 缺位：那个人不在了。关系没断，但状态要说出来——
   // 不写"想念"，只给事实，怎么感受由她的人设决定。
@@ -580,16 +794,20 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   // 卡住的事：不装作没事，也不一直挂着——三天内会提
   // 思维层：这一轮她该带着哪几条经验（没有就是空）
   try {
-    const model = String(opts?.model ?? eventOrCue?.model ?? '');
-    const rec = model ? recordModelRaw(brain, model) : { changed: false };
-    const cueText = typeof cue === 'string' ? cue : (cue?.text ?? cue?.words ?? '');
-    const th = thinkingSection(brain, cueText, { framing: true });
-    if (th.text) seg.thinking = th.text;
-    if (th.text) bumpHost(brain, 'wakeWithThinking');
-    // 模型变了必须落盘：宿主大多只调 wake，不落盘重启就丢 stale，迁移永远触发不了
-    if (rec.changed) {
-      saveBrain(brain);
-      writeThinkingFile(brain.id, brain.thinking, { merge: true });
+    if (want.has('thinking')) {
+      const model = String(opts?.model ?? eventOrCue?.model ?? '');
+      const rec = model ? recordModelRaw(brain, model) : { changed: false };
+      const cueText = typeof cue === 'string' ? cue : (cue?.text ?? cue?.words ?? '');
+      const th = thinkingSection(brain, cueText, { limit: THINK_LIMITS[thinkingPolicy] ?? 2 });
+      const dynamic = th.text.replace(/^【她的思维】\s*\n?/, '').trim();
+      seg.thinking = THINK_STATIC + (dynamic ? '\n' + dynamic : '');
+      noteThinkingInjection(brain, cueText, th);
+      bumpHost(brain, th.empty ? 'wakeThinkingEmpty' : 'wakeWithThinking');
+      // 模型变了必须落盘：宿主大多只调 wake，不落盘重启就丢 stale，迁移永远触发不了
+      if (rec.changed) {
+        saveBrain(brain);
+        writeThinkingFile(brain.id, brain.thinking, { merge: true });
+      }
     }
   } catch (e) { logOnce('[brain] 思维段拼装失败（已忽略）：' + (e?.message ?? e)); }
 
@@ -689,8 +907,9 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
     if (!want.has(key)) continue;
     const text = seg[key];
     if (!text) continue;
-    // persona 是根，再穷也得给；其余按预算砍
-    if (key !== 'persona' && key !== 'stuck' && used + text.length > budget) continue;
+    // persona 是根，再穷也得给；thinking 是判断，不能被当前状态/记忆挤掉；stuck 是事实。
+    const mustKeep = key === 'persona' || key === 'thinking' || key === 'stuck';
+    if (!mustKeep && used + text.length > budget) continue;
     out.push(text);
     used += text.length;
   }
@@ -997,6 +1216,8 @@ export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
 
   brain.meta.observations += 1;
   brain.meta.lastObservationAt = at;
+  // 她刚问过“今天是什么日子”，下一句像回答就记成候选意义；不像就不硬收。
+  try { learnCalendarAnswer(brain, ev.text ?? ev.what ?? '', at); } catch { /* 学不到不影响聊天 */ }
   refreshBrief(brain);
   scheduleSave(brain);
   return { brain, consistent, conflicting, label: brain.meta.lastLabel, evolved: doEvolve, remembered: doRemember };
@@ -1258,7 +1479,7 @@ export function importEpisodes(id = DEFAULT_ID, list = [], { source = 'import' }
     // ⚠️ 第三个参数必须是「现在」，不是 at。
     // 它同时决定 lastRecall（多久没被提起）；传历史时间会让刚搬进来的记忆
     // 一出生就过期，第一次结算就被清空。
-    addEpisode(brain.memory, {
+    const ep = addEpisode(brain.memory, {
       at,
       who: it.who ?? '',
       what: what.slice(0, 140),
@@ -1273,6 +1494,12 @@ export function importEpisodes(id = DEFAULT_ID, list = [], { source = 'import' }
       // 搬进来的是「已经沉淀过的」——它在宿主那边活过了，不该再按新经历老化
       ...(source === 'import' ? { longTerm: Boolean(it.longTerm ?? false) } : {}),
     }, nowMs());
+    // 关键：历史 at 通常 <= meta._shardAt，saveBrain 的 fresh 过滤不会把它分片；
+    // 不直接 append 就会只加进内存、下次写档被清掉。补录必须自己落年档。
+    try {
+      appendYearShard(id, new Date(at).getFullYear(), ep);
+      ep._sharded = true;
+    } catch { /* 分片失败仍保留内存，下一次保存还能重试 */ }
     imported += 1;
     const who = String(it.who ?? '').trim();
     if (who) touched.set(who, (touched.get(who) ?? 0) + 1);
@@ -2666,6 +2893,15 @@ function normalizeBrain(brain) {
   brain.meta = brain.meta ?? {};
   if (!Array.isArray(brain.meta.contractWarnings)) brain.meta.contractWarnings = [];
   if (!Number.isFinite(brain.meta.observations)) brain.meta.observations = 0;
+  brain.clock = (brain.clock && typeof brain.clock === 'object') ? brain.clock : {};
+  if (!brain.clock.tz) brain.clock.tz = DEFAULT_TZ;
+  if (!Number.isFinite(brain.clock.lastSeenAt)) brain.clock.lastSeenAt = 0;
+  if (!Number.isFinite(brain.clock.lastTimeLineAt)) brain.clock.lastTimeLineAt = 0;
+  brain.clock.lastDay = String(brain.clock.lastDay ?? '');
+  brain.calendar = (brain.calendar && typeof brain.calendar === 'object') ? brain.calendar : {};
+  if (!brain.calendar.meanings || typeof brain.calendar.meanings !== 'object') brain.calendar.meanings = {};
+  if (!brain.calendar.asked || typeof brain.calendar.asked !== 'object') brain.calendar.asked = {};
+  if (brain.calendar.pending && typeof brain.calendar.pending !== 'object') brain.calendar.pending = null;
   return brain;
 }
 
@@ -3682,6 +3918,7 @@ export function coverageOf(id = DEFAULT_ID) {
     feel: n('feel'),
     feelWithSignal: n('feelWithSignal'),
     wakeWithThinking: n('wakeWithThinking'),
+    wakeThinkingEmpty: n('wakeThinkingEmpty'),
     initiative: n('initiative'),
     action: n('action'),
   };
@@ -3691,12 +3928,13 @@ export function coverageOf(id = DEFAULT_ID) {
     diffPerLearn: rate(counts.learnWithDiff, learn),
     signalPerFeel: rate(counts.feelWithSignal, counts.feel),
     thinkingPerWake: rate(counts.wakeWithThinking, wake),
+    thinkingEmptyPerWake: rate(counts.wakeThinkingEmpty, wake),
   };
   const text = `宿主覆盖：观察 ${observe} / 唤醒 ${wake} / 学习 ${learn}（带草稿终稿 ${counts.learnWithDiff}）`
-    + ` / 感受 ${counts.feel}（带信号 ${counts.feelWithSignal}） / 思维注入 ${counts.wakeWithThinking}`
+    + ` / 感受 ${counts.feel}（带信号 ${counts.feelWithSignal}） / 思维注入 ${counts.wakeWithThinking}（空窗 ${counts.wakeThinkingEmpty}）`
     + `\n比例：观察/唤醒 ${rates.observePerWake} · 学习/唤醒 ${rates.learnPerWake}`
     + ` · 草稿终稿/学习 ${rates.diffPerLearn} · 情绪信号/感受 ${rates.signalPerFeel}`
-    + ` · 思维注入/唤醒 ${rates.thinkingPerWake}`;
+    + ` · 思维注入/唤醒 ${rates.thinkingPerWake} · 思维空窗/唤醒 ${rates.thinkingEmptyPerWake}`;
   return { ok: true, counts, rates, text };
 }
 

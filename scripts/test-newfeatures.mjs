@@ -132,6 +132,19 @@ t('迁移重复提交不重复计数', () => {
   eq(brain.thinkingOf('midem').metrics.judged, 3, 'judged 被重复计数');
 });
 
+t('importEpisodes 历史 at 真落年档，不只在内存', () => {
+  const tmp = fresh('imp');
+  const at = Date.now() - 400 * 86400000;
+  const r = brain.importEpisodes('imp', [{ at, who: '用户', text: '补录持久化测试' }], { source: 'recovery' });
+  eq(r.imported, 1);
+  const y = new Date(at).getFullYear();
+  const f = path.join(tmp, 'brains', 'imp', 'years', `${y}.jsonl`);
+  ok(fs.existsSync(f), '年档没写：' + f);
+  ok(fs.readFileSync(f, 'utf8').includes('补录持久化测试'), '年档没内容');
+  brain.forgetCache('imp');
+  ok(brain.ensureBrain('imp').memory.episodes.some((e) => e.what === '补录持久化测试'), '重启后补录丢了');
+});
+
 t('宿主覆盖率：观察/唤醒/学习/感受都能被数出来', () => {
   fresh('cov');
   brain.wakeLine('cov', { who: 'p', text: '在吗' });

@@ -1,0 +1,27 @@
+{
+  "manifest_version": 2,
+  "id": "com.fangqiuci.feiyu-brain",
+  "version": "3.1.2",
+  "name": "大肥鱼大脑",
+  "description": "把 feiyu-brain 的人格、记忆、情绪和思维层接进 MaiBot —— 脑子独立于模型，换模型不丢。",
+  "author": {
+    "name": "fangqiuci",
+    "url": "https://github.com/fangqiuci"
+  },
+  "license": "MIT",
+  "urls": {
+    "repository": "https://github.com/fangqiuci/feiyu-brain"
+  },
+  "host_application": {
+    "min_version": "1.4.0",
+    "max_version": "1.4.99"
+  },
+  "sdk": {
+    "min_version": "2.22.0",
+    "max_version": "2.22.99"
+  },
+  "capabilities": ["config.get"],
+  "i18n": {
+    "default_locale": "zh-CN"
+  }
+}

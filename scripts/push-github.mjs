@@ -40,6 +40,8 @@ const walk = (dir, out = []) => {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     if (e.isDirectory()) {
       if (SKIP_DIRS.has(e.name)) continue;
+      // 根目录下划线开头的是本地补丁/预览目录，不属于仓库
+      if (dir === ROOT && e.name.startsWith('_')) continue;
       walk(path.join(dir, e.name), out);
     } else if (!SKIP_FILES.has(e.name)) {
       // 根目录下划线开头的是本地截图/预览脚本，不属于发布物
@@ -89,7 +91,7 @@ const main = async () => {
 
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const commit = await api('POST', `/repos/${OWNER}/${REPO}/git/commits`, {
-    message: `feiyu-brain ${pkg.version}：观点层 / 22 工具 / 31 端点`,
+    message: `feiyu-brain ${pkg.version}：静态+动态思维 / 时间节日 / 23 工具 / 32 端点`,
     tree: tree.sha,
     parents: headSha ? [headSha] : [],
   });

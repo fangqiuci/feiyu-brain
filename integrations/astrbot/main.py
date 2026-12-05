@@ -156,7 +156,7 @@ class FeiyuBrain(Star):
         warn = "  ⚠️ 学习覆盖率低" if t.get("degraded") else ""
         return (
             f"经验 {t.get('active', 0)} · 原则 {t.get('principles', 0)} · 观点 {t.get('opinions', 0)} · 轮次 {t.get('turns', 0)}\n"
-            f"改写 {pct('editRate')} · 复用 {pct('reuseRate')} · 覆盖 {pct('coverage')} · 退役 {t.get('retired', 0)}{warn}"
+            f"改写 {pct('editRate')} · 复用 {pct('reuseRate')} · 覆盖 {pct('coverage')} · 采纳 {pct('adherenceRate')} · 退役 {t.get('retired', 0)}{warn}"
         )
 
     @filter.llm_tool(name="feiyu_remember")

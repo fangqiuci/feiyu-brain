@@ -112,6 +112,11 @@ if (!fs.existsSync(path.join(packageDir, 'index.js'))) {
 }
 
 const brain = await import(pathToFileURL(path.join(packageDir, 'index.js')).href);
+const store = await import(pathToFileURL(path.join(packageDir, 'store.js')).href);
+if (typeof store.appendYearShard !== 'function') {
+  console.error('这个 feiyu-brain 版本没有 appendYearShard；请升级到 3.1.2+');
+  process.exit(1);
+}
 if (dataDir) brain.configure({ dataDir });
 const current = brain.ensureBrain(brainId);
 const existing = new Set((current.memory?.episodes ?? []).map((e) => norm(e.what)));
@@ -219,14 +224,39 @@ for (const name of ['brain.json', 'thinking.json']) {
   if (fs.existsSync(src)) fs.copyFileSync(src, `${src}.recovery-bak-${stamp}`);
 }
 
-const imported = brain.importEpisodes(brainId, picked.map((x) => ({
-  at: x.at,
-  who: x.who,
-  text: x.text,
-  feel: '',
-  mood: '',
-  emotion: 0,
-})), { source: 'recovery' });
+const imported = { imported: 0, skipped: 0, people: 0 };
+const now = Date.now();
+const people = new Set();
+for (const x of picked) {
+  try {
+    const at = x.at;
+    const ep = {
+      id: `rec_${at}_${Math.random().toString(36).slice(2, 8)}`,
+      kind: 'episode',
+      at,
+      lastRecall: now,
+      expiresAt: now + 21 * 86400000,
+      consecutiveDays: 1,
+      longTerm: false,
+      who: x.who,
+      what: x.text,
+      feel: '',
+      mood: '',
+      emotion: 0,
+      evidence: 'recovery',
+      source: 'recovery',
+      recoveredAt: now,
+    };
+    // 直接写年档：不依赖 importEpisodes 的窗口/分片行为，
+    // 3.1.0/3.1.1 上也能真正落盘。
+    store.appendYearShard(brainId, new Date(at).getFullYear(), ep);
+    imported.imported += 1;
+    people.add(x.who);
+  } catch {
+    imported.skipped += 1;
+  }
+}
+imported.people = people.size;
 
 let persona = null;
 if (rebuildPersonality) {

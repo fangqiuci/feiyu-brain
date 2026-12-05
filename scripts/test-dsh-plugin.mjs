@@ -60,14 +60,14 @@ t('仍然 re-export 了库 API（两种用法共用一个包）', () => {
 
 mod.apply(ctx, { brainId: 'dsh', dataDir: tmp, roleDir: roles, mode: 'full' });
 
-t('注册了 22 个工具（full 模式）', () => {
-  if (tools.length !== 22) throw new Error(`实际 ${tools.length} 个：${tools.map((x) => x.name).join(',')}`);
+t('注册了 23 个工具（full 模式）', () => {
+  if (tools.length !== 23) throw new Error(`实际 ${tools.length} 个：${tools.map((x) => x.name).join(',')}`);
 });
 
 t('工具名符合约定', () => {
   const names = tools.map((x) => x.name).sort().join(',');
   const want = [
-    'feiyu_act', 'feiyu_app', 'feiyu_capability', 'feiyu_coldstart', 'feiyu_diary', 'feiyu_emotion',
+    'feiyu_act', 'feiyu_app', 'feiyu_calendar', 'feiyu_capability', 'feiyu_coldstart', 'feiyu_diary', 'feiyu_emotion',
     'feiyu_feel', 'feiyu_init', 'feiyu_intent', 'feiyu_learn', 'feiyu_lint', 'feiyu_migrate', 'feiyu_mind',
     'feiyu_observe', 'feiyu_plan', 'feiyu_pulse', 'feiyu_snapshot', 'feiyu_starmap', 'feiyu_status',
     'feiyu_think', 'feiyu_tick', 'feiyu_wake',
@@ -168,6 +168,15 @@ await ta('feiyu_feel 能产出感受（词表空时是"说不清"）', async () 
   if (!r.ok) throw new Error(r.text);
   if (!Array.isArray(r.pad) || r.pad.length !== 3) throw new Error('没有 PAD');
   if (r.stage !== 1) throw new Error(`刚出生应该是阶段一，实际 ${r.stage}`);
+});
+
+await ta('feiyu_calendar 知道时间，意义要用户教', async () => {
+  const a = await byName.feiyu_calendar.execute({ action: 'today' });
+  if (!a.ok || !a.date) throw new Error('today 失败');
+  const b = await byName.feiyu_calendar.execute({ action: 'teach', name: '测试节', meaning: '家里人吃饭' });
+  if (!b.ok) throw new Error(b.text);
+  const c = await byName.feiyu_calendar.execute({ action: 'today' });
+  if (!(c.meanings || []).some((x) => x.name === '测试节' && x.meaning === '家里人吃饭')) throw new Error('没记住');
 });
 
 await ta('feiyu_app 要么真的做了并留证据，要么明说没设备', async () => {

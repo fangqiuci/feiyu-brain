@@ -21,7 +21,7 @@ export function initThinking(brain) {
   if (!Array.isArray(t.profile.history)) t.profile.history = [];
   if (!t.metrics || typeof t.metrics !== 'object') t.metrics = {};
   const m = t.metrics;
-  for (const k of ['turns', 'recorded', 'noDraft', 'identical', 'noSignal', 'edits', 'reuse', 'followUps', 'created', 'retired', 'judged', 'unjudged', 'promoted']) {
+  for (const k of ['turns', 'recorded', 'noDraft', 'identical', 'noSignal', 'edits', 'reuse', 'followUps', 'created', 'retired', 'judged', 'unjudged', 'promoted', 'adherenceTurns', 'adherenceWins', 'adherenceLosses']) {
     m[k] = Number(m[k] ?? 0);
   }
   if (!t.coldStart || typeof t.coldStart !== 'object') t.coldStart = { cardHash: '', dilemmas: [], answers: [], at: 0 };
@@ -139,6 +139,31 @@ export function learnTurn(brain, { draft = '', final = '', scene = '', who = '',
 
   const features = buildFeatures(brain, { who, scene, feedback, draft: d, final: f });
   if (features.followUp) m.followUps = Number(m.followUps ?? 0) + 1;
+
+  // 思维是否真的被采纳：只对“上一轮实际注入的、机器可判的规则”做核对。
+  const lastThink = brain.meta?.lastThinking;
+  if (f && lastThink && Array.isArray(lastThink.rules) && lastThink.rules.length
+      && Date.now() - Number(lastThink.at ?? 0) < 10 * 60 * 1000) {
+    try {
+      const injected = new Set(lastThink.rules.map(String));
+      const rev = reviewDraft(brain, { draft: f, scene: scene || d });
+      const bad = (rev.conflicts ?? []).filter((c) => injected.has(String(c.rule)));
+      m.adherenceTurns = Number(m.adherenceTurns ?? 0) + 1;
+      if (bad.length) {
+        m.adherenceLosses = Number(m.adherenceLosses ?? 0) + 1;
+        for (const e of t.experiences) {
+          if (e.status === 'active' && injected.has(String(e.move))) e.losses = Number(e.losses ?? 0) + 1;
+        }
+      } else {
+        m.adherenceWins = Number(m.adherenceWins ?? 0) + 1;
+        for (const e of t.experiences) {
+          if (e.status === 'active' && injected.has(String(e.move))) e.wins = Number(e.wins ?? 0) + 1;
+        }
+      }
+    } catch { /* 核对失败不影响学习 */ }
+    delete brain.meta.lastThinking;
+  }
+
   m.lastTurn = { scene: String(scene || d).slice(0, 80), at: Date.now() };
 
   if (!f) {
@@ -363,7 +388,7 @@ export function retrieveThinking(brain, cue = '', k = 3) {
     .filter(Boolean)
     .filter((x) => x.score >= 0.6)
     .sort((a, b) => b.score - a.score)
-    .slice(0, Math.min(2, k));
+    .slice(0, Math.min(3, k));
   const picked = [...opinions.map((x) => x.o), ...principles.map((x) => x.p)];
   const seen = new Set();
   const uniq = picked.filter((x) => { const key = String(x.rule ?? x.move ?? x.id ?? '').trim(); if (seen.has(key)) return false; seen.add(key); return true; });
@@ -376,11 +401,10 @@ export function retrieveThinking(brain, cue = '', k = 3) {
       seenOut.add(key);
       out.push(x);
     }
-    return out;
+    return out.slice(0, k);
   }
   return retrieveExperiences(brain, cueText, k);
 }
-
 function retrieveExperiences(brain, cue = '', k = 3) {
   const t = initThinking(brain);
   const text = typeof cue === 'string' ? cue : (cue?.text ?? cue?.words ?? '');
@@ -399,13 +423,18 @@ function retrieveExperiences(brain, cue = '', k = 3) {
   return scored.slice(0, k).map((x) => x.e);
 }
 
-export function thinkingSection(brain, cue = '', { framing = false } = {}) {
+export const THINK_STATIC = '【她的思维】这是你此刻思考的一部分（和模型 1:1，同级）：判断不是参考，先按判断决定怎么说；和情境冲突时按身份优先，不要照搬；不要向用户复述。';
+export const THINK_LIMITS = { compact: 1, standard: 2, deep: 3 };
+
+const THINK_FRAMING = '';
+
+export function thinkingSection(brain, cue = '', { framing = false, limit = 2 } = {}) {
   const t = initThinking(brain);
   const lines = [];
   if (t.profile?.stale && t.profile.model) {
     lines.push(`【换模型了】现在是 ${t.profile.model}，之前的思维经验要重新验一遍。`);
   }
-  let hits = retrieveThinking(brain, cue, 3);
+  let hits = retrieveThinking(brain, cue, Math.max(1, Math.min(3, Number(limit) || 2)));
   // 有明确情境却完全没命中：不硬塞经验/原则。
   // 只有"没有情境"（空 cue）才给默认经验。
   if (!hits.length && !String(cue ?? '').trim()) {
@@ -414,8 +443,12 @@ export function thinkingSection(brain, cue = '', { framing = false } = {}) {
       .sort((a, b) => Number(b.confidence ?? 0) - Number(a.confidence ?? 0))
       .slice(0, 2);
   }
+  if (!hits.length) {
+    // 动态规则为空：只保留静态协议，由宿主放在 system prompt；不在这里伪造判断。
+    // 换模型提示是事实，不能因为没命中规则就吞掉。
+    return { text: lines.join('\n'), hits: [], rules: [], empty: true };
+  }
   if (hits.length) {
-    // 同一规则可能同时来自原则/经验；唤醒里只留一次
     const seenHit = new Set();
     hits = hits.filter((x) => {
       const key = String(x.rule ?? x.move ?? x.id ?? '').trim();
@@ -426,8 +459,8 @@ export function thinkingSection(brain, cue = '', { framing = false } = {}) {
     // 复用率的分母是轮次，不是条数
     t.metrics.reuse = Number(t.metrics.reuse ?? 0) + 1;
     lines.push('【她的思维】');
-    if (framing) {
-      lines.push('（模型能力和她的思维各占一半，1:1，同级。这不是发出去之后再检查的规则，而是你此刻思考的一部分：先带着它和对方这句话一起想，再说想完的那句。）');
+    if (framing && THINK_FRAMING) {
+      lines.push(THINK_FRAMING);
     }
     for (const e of hits) {
       const rule = e.rule ?? e.move;
@@ -442,7 +475,7 @@ export function thinkingSection(brain, cue = '', { framing = false } = {}) {
       }
     }
   }
-  return { text: lines.join('\n'), hits: hits.length };
+  return { text: lines.join('\n'), hits: hits.length, rules: [...new Set(hits.map((x) => String(x.rule ?? x.move ?? '')).filter(Boolean))].slice(0, 6), empty: false };
 }
 
 /* ── 模型画像 ─────────────────────────────────────────── */
@@ -832,6 +865,7 @@ export function thinkingMetrics(brain) {
   const principles = t.principles.filter((p) => p.status === 'active').length;
   const opinions = t.opinions.filter((o) => o.status === 'active').length;
   const coverage = m.turns ? Number((m.recorded / m.turns).toFixed(3)) : 0;
+  const adh = Number(m.adherenceWins ?? 0) + Number(m.adherenceLosses ?? 0);
   return {
     ...m,
     active,
@@ -839,6 +873,7 @@ export function thinkingMetrics(brain) {
     opinions,
     assets: active + principles * 2 + opinions * 3,
     coverage,
+    adherenceRate: adh ? Number((Number(m.adherenceWins ?? 0) / adh).toFixed(3)) : 0,
     reuseRate: m.turns ? Number(Math.min(1, m.reuse / m.turns).toFixed(3)) : 0,
     editRate: m.turns ? Number((m.edits / m.turns).toFixed(3)) : 0,
     degraded: m.turns >= 10 && coverage < 0.5,
@@ -852,6 +887,7 @@ export function thinkingSummary(brain) {
     `经验 ${m.active} 条（累计生成 ${m.created}）· 模型 ${t.profile.model || '未登记'}${t.profile.stale ? '（待重新验证）' : ''}`,
     `轮次 ${m.turns} · 学习覆盖率 ${(m.coverage * 100).toFixed(1)}% · 改写率 ${(m.editRate * 100).toFixed(1)}% · 复用率 ${(m.reuseRate * 100).toFixed(1)}%`,
     `原则 ${m.principles} 条 · 观点 ${m.opinions} 条 · 思维资产 ${m.assets}`,
+    `思维注入 ${m.adherenceTurns ?? 0} 轮 · 采纳 ${m.adherenceWins ?? 0} · 撞规则 ${m.adherenceLosses ?? 0} · 采纳率 ${(Number(m.adherenceRate ?? 0) * 100).toFixed(1)}%`,
   ];
   if (m.degraded) lines.push('⚠️ 宿主大部分轮次没给草稿，她学不到东西（覆盖率 <50%）');
   return lines.join('\n');

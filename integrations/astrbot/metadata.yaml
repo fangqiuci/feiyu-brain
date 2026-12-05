@@ -2,6 +2,6 @@ name: astrbot_plugin_feiyu_brain
 display_name: 大肥鱼大脑
 desc: 把 feiyu-brain 的人格、记忆和思维层接进 AstrBot —— 她的脑子独立于模型，换模型不丢。
 short_desc: 大肥鱼大脑（feiyu-brain 适配）
-version: 3.1.1
+version: 3.1.2
 author: fangqiuci
 repo: https://github.com/fangqiuci/feiyu-brain

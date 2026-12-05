@@ -97,6 +97,95 @@ t('一条经验保留多条命中规则', () => {
   ok(brain.thinkingOf('multi').metrics.principles >= 2, '多规则没各压成原则');
 });
 
+t('没有命中时保留静态思维协议，但不伪造原则', () => {
+  fresh('tempty');
+  const w = brain.wakeLine('tempty', { who: 'p', text: '今天天气不错' }, { budget: 20 });
+  ok(w.includes('【她的思维】'), '没有保留静态思维协议');
+  ok(w.includes('判断不是参考'), '静态协议不对');
+  ok(!w.includes('说完就停'), '空窗硬塞了原则');
+  const c = brain.coverageOf('tempty');
+  ok(c.counts.wakeThinkingEmpty >= 1, '空窗没计数');
+  ok(c.counts.wakeWithThinking === 0, '空窗被算成真实注入');
+});
+
+t('思维段紧跟身份、预算再小也不能被砍', () => {
+  const tmp = fresh('tbudget');
+  const b = brain.exportBrain('tbudget');
+  b.thinking.experiences = [
+    { id: 'e1', move: '说完就停，别总结', moves: ['说完就停，别总结'], keys: ['猫猫'], scene: '猫猫好可爱', status: 'active', confidence: 0.7, at: Date.now(), evidence: [] },
+  ];
+  b.thinking.principles = [
+    { id: 'p1', rule: '说完就停，别总结', scope: ['猫猫'], evidence: ['e1'], count: 1, confidence: 0.8, status: 'active', at: Date.now() },
+  ];
+  b.thinking.opinions = [];
+  brain.importBrain(b);
+  brain.forgetCache('tbudget');
+  const w = brain.wakeLine('tbudget', { who: 'p', text: '猫猫好可爱' }, { budget: 20 });
+  ok(w.includes('【她的思维】'), '思维段被预算砍了');
+  ok(w.includes('先按判断'), '没有强指令');
+  const at = w.indexOf('【她的思维】');
+  const desire = w.indexOf('【意愿】');
+  ok(desire < 0 || at < desire, '思维段不在当前状态之前');
+  ok(brain.coverageOf('tbudget').counts.wakeWithThinking >= 1, '没有计入思维注入');
+});
+
+t('思维注入后能核对是否撞规则（只算机器可判）', () => {
+  const seed = (id) => {
+    const b = brain.exportBrain(id);
+    b.thinking.experiences = [
+      { id: 'e1', move: '说完就停，别总结', moves: ['说完就停，别总结'], keys: ['猫猫'], scene: '猫猫好可爱', status: 'active', confidence: 0.7, at: Date.now(), evidence: [] },
+    ];
+    b.thinking.principles = [
+      { id: 'p1', rule: '说完就停，别总结', scope: ['猫猫'], evidence: ['e1'], count: 1, confidence: 0.8, status: 'active', at: Date.now() },
+    ];
+    b.thinking.opinions = [];
+    brain.importBrain(b);
+    brain.forgetCache(id);
+  };
+
+  fresh('adhit');
+  seed('adhit');
+  brain.wakeLine('adhit', { who: 'p', text: '猫猫好可爱' });
+  brain.learnTurn('adhit', { draft: '总之你要早点睡。', final: '总之你要早点睡。', scene: '猫猫好可爱' });
+  const hit = brain.thinkingOf('adhit').metrics;
+  eq(hit.adherenceTurns, 1);
+  eq(hit.adherenceLosses, 1);
+  eq(hit.adherenceWins, 0);
+
+  fresh('adhpass');
+  seed('adhpass');
+  brain.wakeLine('adhpass', { who: 'p', text: '猫猫好可爱' });
+  brain.learnTurn('adhpass', { draft: '总之你要早点睡。', final: '谁惹的？', scene: '猫猫好可爱' });
+  const pass = brain.thinkingOf('adhpass').metrics;
+  eq(pass.adherenceTurns, 1);
+  eq(pass.adherenceWins, 1);
+  eq(pass.adherenceLosses, 0);
+});
+
+t('thinkingPolicy 控制动态规则条数，静态协议始终在', () => {
+  fresh('tpolicy');
+  const b = brain.exportBrain('tpolicy');
+  b.thinking.principles = [1, 2, 3].map((i) => ({
+    id: `p${i}`, rule: `规则${i}`, scope: ['猫猫'], evidence: [`e${i}`], count: 1,
+    confidence: 0.9 - i * 0.1, status: 'active', at: Date.now(),
+  }));
+  b.thinking.experiences = [];
+  b.thinking.opinions = [];
+  brain.importBrain(b);
+  brain.forgetCache('tpolicy');
+  try {
+    brain.configure({ thinkingPolicy: 'compact' });
+    const p = brain.wakeParts('tpolicy', { who: 'p', text: '猫猫好可爱' });
+    ok(p.thinking.includes('判断不是参考'), '静态协议丢了');
+    eq((p.thinking.match(/^· /gm) ?? []).length, 1, 'compact 不是 1 条');
+    brain.configure({ thinkingPolicy: 'deep' });
+    const d = brain.wakeParts('tpolicy', { who: 'p', text: '猫猫好可爱' });
+    eq((d.thinking.match(/^· /gm) ?? []).length, 3, 'deep 不是 3 条');
+  } finally {
+    brain.configure({ thinkingPolicy: 'standard' });
+  }
+});
+
 t('2 条同类经验就压成原则（3.1 降低门槛）', () => {
   fresh('d');
   learn('d', '甲说累');
