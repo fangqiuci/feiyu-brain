@@ -22,7 +22,7 @@ from astrbot.api.star import Context, Star, register
     "astrbot_plugin_feiyu_brain",
     "fangqiuci",
     "大肥鱼大脑：人格/记忆/思维层，独立于模型",
-    "3.0.0",
+    "3.1.0",
     "https://github.com/fangqiuci/feiyu-brain",
 )
 class FeiyuBrain(Star):
@@ -33,6 +33,7 @@ class FeiyuBrain(Star):
         self.brain_id = str(cfg.get("brain_id") or "default")
         self.inject = bool(cfg.get("inject", True))
         self.observe = bool(cfg.get("observe", True))
+        self.learn = bool(cfg.get("learn", True))
         self.model_name = str(cfg.get("model_name") or "")
 
     async def _post(self, path: str, payload: dict, timeout: int = 8) -> dict:
@@ -77,6 +78,56 @@ class FeiyuBrain(Star):
         except Exception as e:  # 脑子挂了不能拖垮聊天
             logger.warning("[feiyu] 注入失败（已忽略）：%s", e)
 
+    @filter.on_llm_response()
+    async def capture_draft(self, event: AstrMessageEvent, resp):
+        """先留住模型原始草稿；装饰/发送后拿终稿比较。"""
+        if not self.learn:
+            return
+        try:
+            text = getattr(resp, "completion_text", None)
+            if text is None:
+                getter = getattr(resp, "get_plain_text", None)
+                text = getter() if callable(getter) else ""
+            text = str(text or "").strip()
+            if text:
+                # 同一 event 上暂存，不改 AstrBot 自己的状态
+                setattr(event, "_feiyu_draft", text)
+                setattr(event, "_feiyu_scene", getattr(event, "message_str", "") or "")
+        except Exception as e:
+            logger.warning("[feiyu] 草稿捕获失败（已忽略）：%s", e)
+
+    @filter.on_decorating_result()
+    async def learn_final(self, event: AstrMessageEvent):
+        """装饰完成、真正发出去之前：草稿 vs 终稿交给 /learn。"""
+        if not self.learn:
+            return
+        draft = str(getattr(event, "_feiyu_draft", "") or "").strip()
+        if not draft:
+            return
+        try:
+            result = event.get_result()
+            final = result.get_plain_text() if result and hasattr(result, "get_plain_text") else ""
+            final = str(final or "").strip()
+            if not final or final == draft:
+                return
+            try:
+                who = event.get_sender_name()
+            except Exception:
+                who = ""
+            await self._post(
+                "/learn",
+                {
+                    "id": self.brain_id,
+                    "draft": draft,
+                    "final": final,
+                    "scene": getattr(event, "_feiyu_scene", "") or "",
+                    "who": who,
+                    "model": self.model_name,
+                },
+            )
+        except Exception as e:
+            logger.warning("[feiyu] 学习回调失败（已忽略）：%s", e)
+
     @filter.command("feiyu")
     async def feiyu_cmd(self, event: AstrMessageEvent):
         """看她的状态：/feiyu 或 /feiyu think"""
@@ -104,7 +155,7 @@ class FeiyuBrain(Star):
         pct = lambda k: f"{float(t.get(k) or 0) * 100:.0f}%"
         warn = "  ⚠️ 学习覆盖率低" if t.get("degraded") else ""
         return (
-            f"经验 {t.get('active', 0)} · 原则 {t.get('principles', 0)} · 轮次 {t.get('turns', 0)}\n"
+            f"经验 {t.get('active', 0)} · 原则 {t.get('principles', 0)} · 观点 {t.get('opinions', 0)} · 轮次 {t.get('turns', 0)}\n"
             f"改写 {pct('editRate')} · 复用 {pct('reuseRate')} · 覆盖 {pct('coverage')} · 退役 {t.get('retired', 0)}{warn}"
         )
 

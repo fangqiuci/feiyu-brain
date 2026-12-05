@@ -23,5 +23,10 @@
     "type": "string",
     "description": "可选：告诉脑子这一轮用的模型名（换模型时靠它识别）。不知道就留空",
     "default": ""
+  },
+  "learn": {
+    "type": "boolean",
+    "description": "把草稿 vs 终稿交给 /learn（AstrBot 暴露草稿与终稿时才会真正长思维）",
+    "default": true
   }
 }

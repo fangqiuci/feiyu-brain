@@ -238,13 +238,79 @@ export function consolidate(brain) {
   }
 
   if (t.principles.length > 100) t.principles = t.principles.slice(-100);
+  consolidateOpinions(brain);
   return t.principles.filter((p) => p.status === 'active');
+}
+
+/* ── 观点层（3.1）：原则之间形成“她怎么看世界” ─────── */
+const OPINION_AXES = [
+  { axis: 'restraint', test: /别总结|说完就停|别列点|口语|别客服腔|说短一点/, stance: '话不必说满，留白比解释更像她。' },
+  { axis: 'contact', test: /接情绪|问题抛回|先接/, stance: '先接住人，再处理事。' },
+  { axis: 'boundary', test: /不确定|不知道|别硬答|别硬扛/, stance: '不知道就说不知道，不硬撑。' },
+];
+
+/**
+ * 同类原则 >=2 条 → 压成一条观点。
+ * 观点不是“更长的原则”，是原则之间共同指向的看世界方式。
+ */
+export function consolidateOpinions(brain) {
+  const t = initThinking(brain);
+  const active = t.principles.filter((p) => p.status === 'active');
+  for (const ax of OPINION_AXES) {
+    const basis = active.filter((p) => ax.test.test(String(p.rule ?? '')));
+    if (basis.length < 2) continue;
+    const scope = [...new Set(basis.flatMap((p) => p.scope ?? []))].slice(0, 6);
+    const confidence = Math.min(0.92, basis.reduce((n, p) => n + Number(p.confidence ?? 0.5), 0) / basis.length + 0.06);
+    const existing = t.opinions.find((o) => o.axis === ax.axis);
+    const evidence = basis.map((p) => p.id).slice(-12);
+    if (existing) {
+      existing.rule = ax.stance;
+      existing.scope = scope;
+      existing.basis = evidence;
+      existing.count = basis.length;
+      existing.confidence = Number(Math.max(Number(existing.confidence ?? 0), confidence).toFixed(3));
+      existing.status = 'active';
+      existing.at = Date.now();
+    } else {
+      t.opinions.push({
+        id: 'op_' + ax.axis,
+        axis: ax.axis,
+        rule: ax.stance,
+        scope,
+        basis: evidence,
+        count: basis.length,
+        confidence: Number(confidence.toFixed(3)),
+        status: 'active',
+        at: Date.now(),
+      });
+    }
+  }
+  // 支撑原则不够 / 已退役 → 观点降级
+  for (const o of t.opinions) {
+    if (o.status !== 'active') continue;
+    const alive = (o.basis ?? []).filter((id) => t.principles.some((p) => p.id === id && p.status === 'active'));
+    if (alive.length < 2) o.status = 'stale';
+    else o.basis = alive;
+  }
+  if (t.opinions.length > 30) t.opinions = t.opinions.slice(-30);
+  return t.opinions.filter((o) => o.status === 'active');
 }
 
 /* ── 检索 / 唤醒段 ───────────────────────────────────── */
 export function retrieveThinking(brain, cue = '', k = 3) {
   const t = initThinking(brain);
   const cueText = typeof cue === 'string' ? cue : (cue?.text ?? cue?.words ?? '');
+  const opinions = t.opinions
+    .filter((o) => o.status === 'active')
+    .map((o) => {
+      const hits = (o.scope ?? []).filter((g) => bigrams(cueText).has(g)).length;
+      if (!hits) return null;
+      return { kind: 'opinion', o, score: Number(o.confidence ?? 0.5) * 0.9 + hits * 0.35 };
+    })
+    .filter(Boolean)
+    .filter((x) => x.score >= 0.75)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 1);
   const principles = t.principles
     .filter((p) => p.status === 'active')
     .map((p) => {
@@ -256,9 +322,12 @@ export function retrieveThinking(brain, cue = '', k = 3) {
     .filter((x) => x.score >= 0.6)
     .sort((a, b) => b.score - a.score)
     .slice(0, Math.min(2, k));
-  if (principles.length) {
-    const rest = retrieveExperiences(brain, cueText, Math.max(0, k - principles.length));
-    return [...principles.map((x) => x.p), ...rest];
+  const picked = [...opinions.map((x) => x.o), ...principles.map((x) => x.p)];
+  const seen = new Set();
+  const uniq = picked.filter((x) => { const key = x.id || x.rule; if (seen.has(key)) return false; seen.add(key); return true; });
+  if (uniq.length) {
+    const rest = retrieveExperiences(brain, cueText, Math.max(0, k - uniq.length));
+    return [...uniq, ...rest];
   }
   return retrieveExperiences(brain, cueText, k);
 }
@@ -306,6 +375,7 @@ export function thinkingSection(brain, cue = '', { framing = false } = {}) {
     for (const e of hits) {
       const rule = e.rule ?? e.move;
       const anti = e.anti;
+      if (e.axis) { lines.push('· [她怎么看] ' + rule); continue; }
       if (e.rule) { /* 原则 */ } else { e.hits = Number(e.hits ?? 0) + 1; }
       const variants = Array.isArray(e.variants) ? e.variants.map((v) => v.final).filter(Boolean).slice(-2) : [];
       if (!e.rule && variants.length) {
@@ -578,6 +648,8 @@ export function mergeThinking(base, incoming) {
   for (const [id, e] of byId(b.experiences)) exps.set(id, pick(exps.get(id), e));
   const pris = byId(a.principles);
   for (const [id, p] of byId(b.principles)) pris.set(id, pick(pris.get(id), p));
+  const opins = byId(a.opinions);
+  for (const [id, o] of byId(b.opinions)) opins.set(id, pick(opins.get(id), o));
 
   const metrics = { ...a.metrics };
   for (const [k, v] of Object.entries(b.metrics)) {
@@ -607,6 +679,7 @@ export function mergeThinking(base, incoming) {
     v: 1,
     experiences: [...exps.values()].sort((x, y) => Number(x.at ?? 0) - Number(y.at ?? 0)),
     principles: [...pris.values()],
+    opinions: [...opins.values()],
     metrics,
     profile,
     coldStart,
@@ -671,7 +744,12 @@ export function evolveThinking(brain, { now = Date.now() } = {}) {
   for (const p of t.principles) {
     if (p.status === 'active' && Number(p.confidence ?? 0) < 0.35) { p.status = 'stale'; retired += 1; }
   }
-  return { ok: true, decayed, retired, principles: t.principles.filter((p) => p.status === 'active').length };
+  let opinionsRetired = 0;
+  for (const o of t.opinions) {
+    if (o.status === 'active' && Number(o.confidence ?? 0) < 0.35) { o.status = 'stale'; opinionsRetired += 1; }
+  }
+  const opinions = t.opinions.filter((o) => o.status === 'active').length;
+  return { ok: true, decayed, retired, opinionsRetired, principles: t.principles.filter((p) => p.status === 'active').length, opinions };
 }
 
 /* ── 指标 ─────────────────────────────────────────────── */
@@ -680,12 +758,14 @@ export function thinkingMetrics(brain) {
   const m = t.metrics;
   const active = t.experiences.filter((e) => e.status === 'active').length;
   const principles = t.principles.filter((p) => p.status === 'active').length;
+  const opinions = t.opinions.filter((o) => o.status === 'active').length;
   const coverage = m.turns ? Number((m.recorded / m.turns).toFixed(3)) : 0;
   return {
     ...m,
     active,
     principles,
-    assets: active + principles * 2,
+    opinions,
+    assets: active + principles * 2 + opinions * 3,
     coverage,
     reuseRate: m.turns ? Number(Math.min(1, m.reuse / m.turns).toFixed(3)) : 0,
     editRate: m.turns ? Number((m.edits / m.turns).toFixed(3)) : 0,
@@ -699,7 +779,7 @@ export function thinkingSummary(brain) {
   const lines = [
     `经验 ${m.active} 条（累计生成 ${m.created}）· 模型 ${t.profile.model || '未登记'}${t.profile.stale ? '（待重新验证）' : ''}`,
     `轮次 ${m.turns} · 学习覆盖率 ${(m.coverage * 100).toFixed(1)}% · 改写率 ${(m.editRate * 100).toFixed(1)}% · 复用率 ${(m.reuseRate * 100).toFixed(1)}%`,
-    `原则 ${m.principles} 条 · 思维资产 ${m.assets}`,
+    `原则 ${m.principles} 条 · 观点 ${m.opinions} 条 · 思维资产 ${m.assets}`,
   ];
   if (m.degraded) lines.push('⚠️ 宿主大部分轮次没给草稿，她学不到东西（覆盖率 <50%）');
   return lines.join('\n');

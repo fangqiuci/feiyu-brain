@@ -14,7 +14,7 @@ const BRANCH = process.env.GH_BRANCH || 'main';
 const TOKEN = process.env.GITHUB_TOKEN;
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
-const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'notes', '.vscode']);
+const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'notes', '.vscode', '__pycache__', '.pytest_cache']);
 const SKIP_FILES = new Set(['.DS_Store', 'node-path.txt', 'publish.bat']);
 
 if (!TOKEN) { console.error('缺 GITHUB_TOKEN'); process.exit(1); }
@@ -42,6 +42,8 @@ const walk = (dir, out = []) => {
       if (SKIP_DIRS.has(e.name)) continue;
       walk(path.join(dir, e.name), out);
     } else if (!SKIP_FILES.has(e.name)) {
+      // 根目录下划线开头的是本地截图/预览脚本，不属于发布物
+      if (dir === ROOT && e.name.startsWith('_')) continue;
       out.push(path.join(dir, e.name));
     }
   }
@@ -87,7 +89,7 @@ const main = async () => {
 
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const commit = await api('POST', `/repos/${OWNER}/${REPO}/git/commits`, {
-    message: `feiyu-brain ${pkg.version}：情绪五层 / 动作自主 / 20 路由 / 16 工具`,
+    message: `feiyu-brain ${pkg.version}：观点层 / 22 工具 / 31 端点`,
     tree: tree.sha,
     parents: headSha ? [headSha] : [],
   });

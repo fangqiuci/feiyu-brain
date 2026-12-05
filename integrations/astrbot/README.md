@@ -21,6 +21,9 @@ npx feiyu serve --port 7788
 每轮调用模型前：
   POST /observe   把用户消息记成经历
   POST /wake      拿【此刻的她】+【她的思维】，追加进 req.system_prompt
+
+模型回复后：
+  POST /learn     草稿 vs 终稿 → 思维经验（3.1 起）
 ```
 
 **人格、记忆、情绪、思维经验都跟着脑子走；AstrBot 换模型不影响她。**
@@ -36,7 +39,7 @@ npx feiyu serve --port 7788
 
 - 不改 AstrBot 的模型调用（仍然用你在 AstrBot 里配的模型）
 - 不替她发言（嘴在 AstrBot，脑在这里）
-- 学习需要"草稿 + 终稿"：AstrBot 不暴露草稿时，`/learn` 会返回 `skipped_no_draft`，
+- 学习需要"草稿 + 终稿"：AstrBot 不暴露终稿/装饰结果时，`/learn` 会跳过，
   状态里会显示学习覆盖率低 —— 这是诚实，不是坏了
 
 ## 换模型

@@ -3614,6 +3614,7 @@ export function thinkingOf(id = DEFAULT_ID) {
     profile: b.thinking?.profile ?? {},
     experiences: (b.thinking?.experiences ?? []).filter((e) => e.status === 'active').slice(-20).map((e) => ({ id: e.id, move: e.move, anti: e.anti, confidence: e.confidence, scene: e.scene, variants: e.variants ?? [] })),
     principles: (b.thinking?.principles ?? []).filter((p) => p.status === 'active').map((p) => ({ id: p.id, rule: p.rule, confidence: p.confidence, count: p.count })),
+    opinions: (b.thinking?.opinions ?? []).filter((o) => o.status === 'active').map((o) => ({ id: o.id, axis: o.axis, rule: o.rule, confidence: o.confidence, count: o.count, basis: o.basis ?? [] })),
   };
 }
 

@@ -1,6 +1,6 @@
 # feiyu-brain 架构与维护地图
 
-> 3.0.2 · 给自己复习用。先看结构，再看数据流，最后看测试和发版。
+> 3.1.0 · 给自己复习用。先看结构，再看数据流，最后看测试和发版。
 
 ## 一、一句话定位
 
@@ -31,7 +31,7 @@
 
 | 文件 | 作用 |
 |---|---|
-| `index.js` 3824 行 | 组合根：出生、唤醒、观察、情绪、记忆、思维、身体、快照、迁移、主动发起…… |
+| `index.js` 3633 行 | 组合根：出生、唤醒、观察、情绪、记忆、思维、身体、快照、迁移、主动发起…… |
 | `store.js` 739 行 | 数据目录、`brain.json` 原子写、年分片、锁、`thinking.json` 双写、坏档恢复 |
 | `cli.mjs` | `npx feiyu status/brief/observe/settle/ask/providers/...` |
 | `demo.mjs` | 不接宿主也能跑的最小演示 |
@@ -286,7 +286,7 @@ node scripts/release.mjs
 产物：
 
 ```
-dist/feiyu-brain-3.0.2.tgz
+dist/feiyu-brain-3.1.0.tgz
 dist/astrbot_plugin_feiyu_brain.zip
 dist/dafeiyu-feiyu-brain-A.zip
 ```
@@ -309,8 +309,7 @@ dist/dafeiyu-feiyu-brain-A.zip
 ## 九、当前欠账（先记着，不在这次复习里修）
 
 ```
-3.0.1  语义标签（抱怨/敷衍/试探）
-3.1    观点层（原则 → 她怎么看世界）
+3.2    语义标签（抱怨/敷衍/试探）
        课程式知识导入 / 示范学习
        并发写仍是串行排队（不丢，但会慢）
        同场景不同“when”还没有显式条件

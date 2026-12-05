@@ -118,6 +118,26 @@ t('无关情境不塞经验，只有空 cue 才兜底', () => {
   ok(empty.includes('说完就停'), '空 cue 没给默认经验');
 });
 
+t('3.1 原则长出观点，唤醒能看见', () => {
+  fresh('op');
+  const cases = [
+    ['总之早点睡，希望能帮到你。', '谁惹的？'],
+    ['1. 别熬夜\n2. 早点睡', '谁惹的？'],
+    ['很高兴为您服务，请问还有什么可以帮您？', '谁惹的？'],
+  ];
+  const scenes = ['猫猫好可爱', '猫猫在沙发', '猫猫蹲窗边'];
+  for (const [draft, final] of cases) {
+    for (let i = 0; i < 3; i += 1) {
+      brain.learnTurn('op', { draft, final, scene: scenes[i], model: 'V4.1' });
+    }
+  }
+  const th = brain.thinkingOf('op');
+  ok(th.opinions.length >= 1, '没长出观点');
+  ok(th.metrics.opinions >= 1, '指标没观点');
+  const w = brain.wakeLine('op', { who: 'p', text: '猫猫今天好可爱' });
+  ok(w.includes('[她怎么看]'), '唤醒里没有观点：' + w.slice(0, 120));
+});
+
 t('原则只在情境命中时注入（不再无条件塞）', () => {
   const tmp = fresh('scope');
   const b = brain.exportBrain('scope');
