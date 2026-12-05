@@ -7,6 +7,17 @@
 
 const DAY = 86400000;
 
+/** 稳定、ASCII、无 % 的短 id：观点 id 不能再塞 URL 编码的中文。 */
+function stableHash(s) {
+  let h = 2166136261;
+  const text = String(s ?? '');
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
 export const THINK_VERSION = 1;
 
 /* ── 初始化 ───────────────────────────────────────────── */
@@ -21,7 +32,7 @@ export function initThinking(brain) {
   if (!Array.isArray(t.profile.history)) t.profile.history = [];
   if (!t.metrics || typeof t.metrics !== 'object') t.metrics = {};
   const m = t.metrics;
-  for (const k of ['turns', 'recorded', 'noDraft', 'identical', 'noSignal', 'edits', 'reuse', 'followUps', 'created', 'retired', 'judged', 'unjudged', 'promoted', 'adherenceTurns', 'adherenceWins', 'adherenceLosses']) {
+  for (const k of ['turns', 'recorded', 'noDraft', 'identical', 'noSignal', 'edits', 'reuse', 'followUps', 'created', 'retired', 'judged', 'unjudged', 'promoted', 'adherenceTurns', 'adherenceWins', 'adherenceLosses', 'adherenceEmpty', 'adherenceStale']) {
     m[k] = Number(m[k] ?? 0);
   }
   if (!t.coldStart || typeof t.coldStart !== 'object') t.coldStart = { cardHash: '', dilemmas: [], answers: [], at: 0 };
@@ -141,26 +152,45 @@ export function learnTurn(brain, { draft = '', final = '', scene = '', who = '',
   if (features.followUp) m.followUps = Number(m.followUps ?? 0) + 1;
 
   // 思维是否真的被采纳：只对“上一轮实际注入的、机器可判的规则”做核对。
+  // 日志分开记：conflict（撞规则）/ clean（没撞）/ empty（没动态规则）/ stale（超过核对窗口）。
   const lastThink = brain.meta?.lastThinking;
-  if (f && lastThink && Array.isArray(lastThink.rules) && lastThink.rules.length
-      && Date.now() - Number(lastThink.at ?? 0) < 10 * 60 * 1000) {
-    try {
-      const injected = new Set(lastThink.rules.map(String));
-      const rev = reviewDraft(brain, { draft: f, scene: scene || d });
-      const bad = (rev.conflicts ?? []).filter((c) => injected.has(String(c.rule)));
-      m.adherenceTurns = Number(m.adherenceTurns ?? 0) + 1;
-      if (bad.length) {
-        m.adherenceLosses = Number(m.adherenceLosses ?? 0) + 1;
-        for (const e of t.experiences) {
-          if (e.status === 'active' && injected.has(String(e.move))) e.losses = Number(e.losses ?? 0) + 1;
+  if (f && lastThink) {
+    const rules = Array.isArray(lastThink.rules) ? lastThink.rules.map(String) : [];
+    const fresh = Date.now() - Number(lastThink.at ?? 0) < 10 * 60 * 1000;
+    t.adherenceLog = Array.isArray(t.adherenceLog) ? t.adherenceLog : [];
+    if (!rules.length) {
+      m.adherenceEmpty = Number(m.adherenceEmpty ?? 0) + 1;
+      t.adherenceLog.push({ at: Date.now(), cue: String(lastThink.cue ?? '').slice(0, 60), injected: [], verdict: 'empty', conflicts: [] });
+    } else if (!fresh) {
+      m.adherenceStale = Number(m.adherenceStale ?? 0) + 1;
+      t.adherenceLog.push({ at: Date.now(), cue: String(lastThink.cue ?? '').slice(0, 60), injected: rules, verdict: 'stale', conflicts: [] });
+    } else {
+      try {
+        const injected = new Set(rules);
+        const rev = reviewDraft(brain, { draft: f, scene: scene || d });
+        const bad = (rev.conflicts ?? []).filter((c) => injected.has(String(c.rule)));
+        m.adherenceTurns = Number(m.adherenceTurns ?? 0) + 1;
+        if (bad.length) {
+          m.adherenceLosses = Number(m.adherenceLosses ?? 0) + 1;
+          for (const e of t.experiences) {
+            if (e.status === 'active' && injected.has(String(e.move))) e.losses = Number(e.losses ?? 0) + 1;
+          }
+        } else {
+          m.adherenceWins = Number(m.adherenceWins ?? 0) + 1;
+          for (const e of t.experiences) {
+            if (e.status === 'active' && injected.has(String(e.move))) e.wins = Number(e.wins ?? 0) + 1;
+          }
         }
-      } else {
-        m.adherenceWins = Number(m.adherenceWins ?? 0) + 1;
-        for (const e of t.experiences) {
-          if (e.status === 'active' && injected.has(String(e.move))) e.wins = Number(e.wins ?? 0) + 1;
-        }
-      }
-    } catch { /* 核对失败不影响学习 */ }
+        t.adherenceLog.push({
+          at: Date.now(),
+          cue: String(lastThink.cue ?? '').slice(0, 60),
+          injected: rules,
+          verdict: bad.length ? 'conflict' : 'clean',
+          conflicts: bad.map((c) => String(c.rule)).slice(0, 6),
+        });
+      } catch { /* 核对失败不影响学习 */ }
+    }
+    t.adherenceLog = t.adherenceLog.slice(-20);
     delete brain.meta.lastThinking;
   }
 
@@ -299,7 +329,9 @@ export function consolidateOpinions(brain) {
     const basis = active.filter((p) => ax.test.test(String(p.rule ?? '')));
     if (basis.length < 2) continue;
 
-    // 每个 scope token 一组；没有共享 token 时退回全轴一组
+    // 每个 scope token 一组；没有共享 token 时退回全轴一组。
+    // scope 是 bigram，所以「戊说」会拆成成说/说流/流程/程太/太线；
+    // 这些组后面必须按“原则集合”再合并，不能一条原则生成五条换标签的观点。
     const groups = new Map();
     for (const p of basis) {
       for (const key of [...new Set((p.scope ?? []).filter(Boolean))]) {
@@ -312,16 +344,31 @@ export function consolidateOpinions(brain) {
     }
     if (!groups.size) groups.set('_all', basis);
 
+    const candidates = new Map();
     for (const [key, list] of groups) {
       const uniq = [...new Map(list.map((p) => [p.id, p])).values()];
       if (uniq.length < 2) continue;
-      const id = key === '_all' ? `op_${ax.axis}` : `op_${ax.axis}_${encodeURIComponent(key)}`;
+      const moves = [...new Set(uniq.map((p) => String(p.rule ?? '')).filter(Boolean))].sort();
+      const sig = `${ax.axis}\u0000${moves.join('\u0000')}`;
+      if (!candidates.has(sig)) candidates.set(sig, { axis: ax.axis, moves, keys: new Set(), ps: new Map() });
+      const c = candidates.get(sig);
+      c.keys.add(key);
+      for (const p of uniq) c.ps.set(p.id, p);
+    }
+
+    for (const c of candidates.values()) {
+      const uniq = [...c.ps.values()];
+      if (uniq.length < 2 || !c.moves.length) continue;
+      const specific = [...c.keys].filter((k) => k !== '_all');
+      const key = specific.sort((a, b) => b.length - a.length || a.localeCompare(b))[0] ?? '_all';
+      const id = `op_${c.axis}_${stableHash(c.moves.join('|'))}`;
       nextIds.add(id);
-      const moves = [...new Set(uniq.map((p) => String(p.rule ?? '')).filter(Boolean))].slice(0, 3);
-      const prefix = key === '_all' ? '她更愿意' : `在「${key}」这类情境里，她更愿意`;
-      const rule = (prefix + moves.join('、') + '。').slice(0, 120);
+      const scope = key !== '_all'
+        ? specific.slice(0, 8)
+        : [...new Set(uniq.flatMap((p) => p.scope ?? []))].slice(0, 8);
+      const prefix = key !== '_all' ? `在「${key}」这类情境里，她更愿意` : '她更愿意';
+      const rule = (prefix + c.moves.join('、') + '。').slice(0, 120);
       const confidence = Math.min(0.92, uniq.reduce((n, p) => n + Number(p.confidence ?? 0.5), 0) / uniq.length + 0.06);
-      const scope = key === '_all' ? [...new Set(uniq.flatMap((p) => p.scope ?? []))].slice(0, 6) : [key];
       const evidence = uniq.map((p) => p.id).slice(-12);
       const existing = t.opinions.find((o) => o.id === id);
       if (existing) {
@@ -338,7 +385,7 @@ export function consolidateOpinions(brain) {
       } else {
         t.opinions.push({
           id,
-          axis: ax.axis,
+          axis: c.axis,
           rule,
           scope,
           basis: evidence,
@@ -874,6 +921,7 @@ export function thinkingMetrics(brain) {
     assets: active + principles * 2 + opinions * 3,
     coverage,
     adherenceRate: adh ? Number((Number(m.adherenceWins ?? 0) / adh).toFixed(3)) : 0,
+    lastAdherence: t.adherenceLog?.length ? t.adherenceLog[t.adherenceLog.length - 1] : null,
     reuseRate: m.turns ? Number(Math.min(1, m.reuse / m.turns).toFixed(3)) : 0,
     editRate: m.turns ? Number((m.edits / m.turns).toFixed(3)) : 0,
     degraded: m.turns >= 10 && coverage < 0.5,
@@ -887,7 +935,7 @@ export function thinkingSummary(brain) {
     `经验 ${m.active} 条（累计生成 ${m.created}）· 模型 ${t.profile.model || '未登记'}${t.profile.stale ? '（待重新验证）' : ''}`,
     `轮次 ${m.turns} · 学习覆盖率 ${(m.coverage * 100).toFixed(1)}% · 改写率 ${(m.editRate * 100).toFixed(1)}% · 复用率 ${(m.reuseRate * 100).toFixed(1)}%`,
     `原则 ${m.principles} 条 · 观点 ${m.opinions} 条 · 思维资产 ${m.assets}`,
-    `思维注入 ${m.adherenceTurns ?? 0} 轮 · 采纳 ${m.adherenceWins ?? 0} · 撞规则 ${m.adherenceLosses ?? 0} · 采纳率 ${(Number(m.adherenceRate ?? 0) * 100).toFixed(1)}%`,
+    `思维注入 ${m.adherenceTurns ?? 0} 轮 · 采纳 ${m.adherenceWins ?? 0} · 撞规则 ${m.adherenceLosses ?? 0} · 空窗 ${m.adherenceEmpty ?? 0} · 过期 ${m.adherenceStale ?? 0} · 采纳率 ${(Number(m.adherenceRate ?? 0) * 100).toFixed(1)}%`,
   ];
   if (m.degraded) lines.push('⚠️ 宿主大部分轮次没给草稿，她学不到东西（覆盖率 <50%）');
   return lines.join('\n');

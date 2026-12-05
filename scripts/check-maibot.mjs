@@ -35,6 +35,7 @@ try {
   } catch (e) {
     problems.push('MaiBot Hook 模拟失败：' + String(e.stderr ?? e.message).slice(0, 180));
   }
+  fs.rmSync(path.join(SRC, '__pycache__'), { recursive: true, force: true });
 } catch (e) {
   problems.push('py_compile 失败：' + String(e.stderr ?? e.message).slice(0, 180));
 }

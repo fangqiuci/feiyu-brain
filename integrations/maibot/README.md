@@ -1,5 +1,7 @@
 # feiyu-brain · MaiBot 适配
 
+> **当前只做了假宿主测试，没有真机验证。** 先按 MaiBot 1.4.3 / SDK 2.22 文档接入，真机跑过再标“已验证”。
+
 把 feiyu-brain 的 **observe / wake** 接进 MaiBot（麦麦）。
 
 ```

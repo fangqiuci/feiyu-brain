@@ -151,6 +151,8 @@ t('思维注入后能核对是否撞规则（只算机器可判）', () => {
   eq(hit.adherenceTurns, 1);
   eq(hit.adherenceLosses, 1);
   eq(hit.adherenceWins, 0);
+  eq(hit.lastAdherence?.verdict, 'conflict');
+  ok(hit.lastAdherence?.conflicts?.length > 0, '日志没记撞规则');
 
   fresh('adhpass');
   seed('adhpass');
@@ -184,6 +186,39 @@ t('thinkingPolicy 控制动态规则条数，静态协议始终在', () => {
   } finally {
     brain.configure({ thinkingPolicy: 'standard' });
   }
+});
+
+t('thinkFor 空窗也带静态 1:1，不再返回“还没有经验”', () => {
+  fresh('tthink');
+  const r = brain.thinkFor('tthink', '今天天气不错');
+  ok(r.text.includes('判断不是参考'), 'thinkFor 丢了静态协议');
+  ok(r.text.includes('1:1'), 'thinkFor 丢了 1:1');
+  eq(r.empty, true);
+});
+
+t('thinking 有 180 字硬上限，不和 persona 抢预算', () => {
+  fresh('tcap');
+  const b = brain.exportBrain('tcap');
+  b.thinking.principles = [1, 2, 3].map((i) => ({
+    id: `p${i}`, rule: `规则${i}`.repeat(40), scope: ['猫猫'], evidence: [`e${i}`], count: 1,
+    confidence: 0.9 - i * 0.1, status: 'active', at: Date.now(),
+  }));
+  b.thinking.experiences = [];
+  b.thinking.opinions = [];
+  brain.importBrain(b);
+  brain.forgetCache('tcap');
+  const p = brain.wakeParts('tcap', { who: 'p', text: '猫猫好可爱' });
+  ok(p.thinking.length <= 180, 'thinking 超 180：' + p.thinking.length);
+});
+
+t('没有动态规则时日志记 empty，不混进撞规则', () => {
+  fresh('adempty');
+  brain.wakeLine('adempty', { who: 'p', text: '今天天气不错' });
+  brain.learnTurn('adempty', { draft: '总之早点睡。', final: '谁惹的？', scene: '今天天气不错' });
+  const m = brain.thinkingOf('adempty').metrics;
+  eq(m.adherenceEmpty, 1);
+  eq(m.adherenceLosses, 0);
+  eq(m.lastAdherence?.verdict, 'empty');
 });
 
 t('2 条同类经验就压成原则（3.1 降低门槛）', () => {

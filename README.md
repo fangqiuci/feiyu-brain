@@ -153,7 +153,7 @@ feiyu_capability({ action:'add', name:'send_message', description:'往会话发�
 
 | 模式 | 谁用 | 注册什么 | 会不会碰你的设备 |
 |---|---|---|---|
-| **kernel**（默认） | 已有完整 bot（aurorabot / fish-soul / 自己的） | 20 个：状态 / 记忆 / 思维 / 意图 / 计划 | **不碰** |
+| **kernel**（默认） | 已有完整 bot（aurorabot / fish-soul / 自己的） | 22 个：状态 / 记忆 / 思维 / 时间节日 / 意图 / 计划 | **不碰** |
 | **full** | 自己没有 bot，想开箱就能动 | 23 个：多一个 `feiyu_app`（开程序、截屏） | 会，但危险动作要批准 |
 
 ```js

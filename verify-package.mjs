@@ -9,7 +9,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(fs.readFileSync(path.join(HERE, 'package.json'), 'utf8'));
 
 const REQUIRED = ['index.js', 'store.js', 'package.json', 'README.md', 'LICENSE'];
-const FORBIDDEN = [/^state\//, /^data\//, /^node_modules\//, /\.tgz$/, /\.env$/, /\.local\.json$/];
+const FORBIDDEN = [/^state\//, /^data\//, /^node_modules\//, /\.tgz$/, /\.env$/, /\.local\.json$/, /(^|\/)__pycache__(\/|$)/, /\.pyc$/];
 
 function walk(dir) {
   const out = [];

@@ -5,3 +5,7 @@ node-path.txt
 *.local.json
 .env
 *.tgz
+
+__pycache__/
+*.pyc
+

@@ -56,6 +56,20 @@ t('观点按 scope 分组，不再永远 3 句常量', () => {
   ok(b.thinking.opinions.some((o) => o.rule.includes('工作')), '没有工作情境的观点');
 });
 
+t('重叠 bigram 不会复制成多条同文案观点，id 是 ASCII', () => {
+  const b = { thinking: { experiences: [], principles: [
+    { id: 'p1', rule: '说完就停，别总结', scope: ['成说', '说流', '流程', '程太', '太线'], status: 'active', confidence: 0.8, evidence: [], count: 2 },
+    { id: 'p2', rule: '别列点，用口语', scope: ['成说', '说流', '流程', '程太', '太线'], status: 'active', confidence: 0.8, evidence: [], count: 2 },
+  ], opinions: [], metrics: {}, profile: {} } };
+  T.consolidateOpinions(b);
+  const same = b.thinking.opinions.filter((o) => o.rule.includes('说完就停'));
+  ok(same.length <= 1, '同一原则集合生成了 ' + same.length + ' 条同文案观点');
+  for (const o of b.thinking.opinions) {
+    ok(!/%/.test(o.id), 'id 还有 URL 编码：' + o.id);
+    ok(/^[a-z0-9_]+$/i.test(o.id), 'id 不是 ASCII：' + o.id);
+  }
+});
+
 t('原则/观点会随时间衰减，不是只增不减', () => {
   const b = { thinking: { experiences: [
     { id: 'e1', move: '说完就停，别总结', moves: ['说完就停，别总结'], keys: ['猫'], status: 'active', confidence: 0.5, at: 1 },
@@ -63,10 +77,14 @@ t('原则/观点会随时间衰减，不是只增不减', () => {
   ], principles: [
     { id: 'p1', rule: '说完就停，别总结', scope: ['猫'], evidence: ['e1', 'e2'], count: 2, confidence: 0.8, status: 'active', at: 1 },
     { id: 'p2', rule: '别客服腔', scope: ['猫'], evidence: ['e1', 'e2'], count: 2, confidence: 0.8, status: 'active', at: 1 },
-  ], opinions: [{ id: 'op_restraint_' + encodeURIComponent('猫'), axis: 'restraint', rule: 'x', scope: ['猫'], basis: ['p1', 'p2'], count: 2, confidence: 0.8, status: 'active', at: 1 }], metrics: {}, profile: {} } };
+  ], opinions: [], metrics: {}, profile: {} } };
+  T.consolidateOpinions(b);
+  for (const o of b.thinking.opinions) o.at = 1;
   T.evolveThinking(b, { now: 400 * 86400000 });
   ok(b.thinking.principles[0].confidence < 0.8, '原则没衰减');
-  ok(b.thinking.opinions[0].confidence < 0.8, '观点没衰减');
+  const active = b.thinking.opinions.filter((o) => o.status === 'active');
+  ok(active.length > 0, '没有 active 观点可衰减');
+  ok(active.every((o) => Number(o.confidence) < 0.8), '观点没衰减');
 });
 
 console.log('\n── 多进程观点不丢 ──');

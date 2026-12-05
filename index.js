@@ -101,6 +101,7 @@ let briefChars = 300;
 let briefRules = 0.25;   // 规章在 brief 里的配额；0 = 一条都不要          // 「此刻的她」多长；老鱼可以调大
 let maxEpisodes = 5000;        // 脑里最多存多少条，超了最老的压卡片
 let thinkingPolicy = 'standard'; // compact 1 / standard 2 / deep 3 条动态规则
+const THINKING_MAX_CHARS = 180;  // 静态协议 + 动态规则硬上限，避免 thinking 和 persona 抢预算
 
 function nowMs() {
   return Date.now();
@@ -626,10 +627,11 @@ export function wakeParts(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   const text = typeof cue === 'string' ? cue : (cue?.text ?? cue?.words ?? '');
   const th = thinkingSection(b, text, { limit: THINK_LIMITS[thinkingPolicy] ?? 2 });
   const dynamic = th.text.replace(/^【她的思维】\s*\n?/, '').trim();
+  const thinking = clipThinking(THINK_STATIC + (dynamic ? '\n' + dynamic : ''));
   noteThinkingInjection(b, text, th);
   return {
     identity,
-    thinking: THINK_STATIC + (dynamic ? '\n' + dynamic : ''),
+    thinking,
     static: THINK_STATIC,
     dynamic,
     hits: th.hits,
@@ -667,15 +669,22 @@ function bumpHost(brain, key) {
 
 function noteThinkingInjection(brain, cue, th) {
   try {
-    if (!th?.text) return;
+    // 没有动态规则时 th.text 为空，但静态协议已经注入；也要记下“这轮是空窗”。
     brain.meta = brain.meta ?? {};
     brain.meta.lastThinking = {
       at: Date.now(),
       cue: String(cue ?? '').slice(0, 80),
-      rules: Array.isArray(th.rules) ? th.rules.slice(0, 6) : [],
-      empty: Boolean(th.empty),
+      rules: Array.isArray(th?.rules) ? th.rules.slice(0, 6) : [],
+      empty: Boolean(th?.empty),
     };
   } catch { /* 记录失败不影响唤醒 */ }
+}
+
+/** 静态协议 + 动态规则必须有硬上限；不靠“不参与裁剪”无限长。 */
+function clipThinking(text) {
+  const s = String(text ?? '').trim();
+  if (s.length <= THINKING_MAX_CHARS) return s;
+  return s.slice(0, THINKING_MAX_CHARS - 1).trimEnd() + '…';
 }
 
 export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
@@ -800,7 +809,7 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
       const cueText = typeof cue === 'string' ? cue : (cue?.text ?? cue?.words ?? '');
       const th = thinkingSection(brain, cueText, { limit: THINK_LIMITS[thinkingPolicy] ?? 2 });
       const dynamic = th.text.replace(/^【她的思维】\s*\n?/, '').trim();
-      seg.thinking = THINK_STATIC + (dynamic ? '\n' + dynamic : '');
+      seg.thinking = clipThinking(THINK_STATIC + (dynamic ? '\n' + dynamic : ''));
       noteThinkingInjection(brain, cueText, th);
       bumpHost(brain, th.empty ? 'wakeThinkingEmpty' : 'wakeWithThinking');
       // 模型变了必须落盘：宿主大多只调 wake，不落盘重启就丢 stale，迁移永远触发不了
@@ -3860,10 +3869,18 @@ export function learnTurn(id = DEFAULT_ID, { draft = '', final = '', scene = '',
 export function thinkFor(id = DEFAULT_ID, text = '') {
   const b = ensureBrain(id);
   ensureThinkingFile(b);
-  const th = thinkingSection(b, text);
+  const th = thinkingSection(b, text, { limit: THINK_LIMITS[thinkingPolicy] ?? 2 });
   saveBrain(b);
   writeThinkingFile(b.id, b.thinking, { merge: true });
-  return { ok: true, text: th.text || '（还没有长出自己的经验）', hits: th.hits };
+  const dynamic = th.text.replace(/^【她的思维】\s*\n?/, '').trim();
+  return {
+    ok: true,
+    text: clipThinking(THINK_STATIC + (dynamic ? '\n' + dynamic : '')),
+    static: THINK_STATIC,
+    dynamic,
+    hits: th.hits,
+    empty: Boolean(th.empty),
+  };
 }
 
 /** 冷启动：从她的人设卡矛盾点生成两难（不是固定题库） */
@@ -3951,6 +3968,7 @@ export function thinkingOf(id = DEFAULT_ID) {
     opinions: (b.thinking?.opinions ?? []).filter((o) => o.status === 'active').map((o) => ({ id: o.id, axis: o.axis, rule: o.rule, confidence: o.confidence, count: o.count, basis: o.basis ?? [], status: o.status })),
     stalePrinciples: (b.thinking?.principles ?? []).filter((p) => p.status !== 'active').map((p) => ({ id: p.id, rule: p.rule, status: p.status })),
     staleOpinions: (b.thinking?.opinions ?? []).filter((o) => o.status !== 'active').map((o) => ({ id: o.id, rule: o.rule, status: o.status })),
+    adherenceLog: (b.thinking?.adherenceLog ?? []).slice(-10),
   };
 }
 

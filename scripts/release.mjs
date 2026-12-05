@@ -40,8 +40,10 @@ function sha256(file) {
 try {
   execFileSync(process.execPath, [path.join(HERE, 'scripts', 'audit.mjs')], { stdio: 'inherit' });
   execFileSync(process.execPath, [path.join(HERE, 'scripts', 'check-api.mjs')], { stdio: 'inherit' });
+  execFileSync(process.execPath, [path.join(HERE, 'scripts', 'test-schema-rc5.mjs')], { stdio: 'inherit' });
+  execFileSync(process.execPath, [path.join(HERE, 'verify-package.mjs')], { stdio: 'inherit' });
 } catch {
-  console.error('✘ audit / API 边界没过，停止打包');
+  console.error('✘ audit / API / schema / package 预检没过，停止打包');
   process.exit(1);
 }
 
@@ -60,6 +62,7 @@ const excludes = new Set(
 );
 const isExcluded = (rel) => {
   const p = rel.replace(/\\/g, '/');
+  if (/(^|\/)__pycache__(\/|$)/.test(p) || /\.pyc$/.test(p)) return true;
   for (const e of excludes) if (p === e || p.startsWith(e + '/')) return true;
   return false;
 };
@@ -119,6 +122,14 @@ const manifest = {
   files: included.sort(),
 };
 fs.writeFileSync(path.join(DIST, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+
+// 发出去的东西真的能 import、能出生、能唤醒才算完
+try {
+  execFileSync(process.execPath, [path.join(HERE, 'scripts', 'verify-tarball.mjs'), out], { stdio: 'inherit' });
+} catch {
+  console.error('✘ verify-tarball 没过，停止发布');
+  process.exit(1);
+}
 
 try { fs.rmSync(staging, { recursive: true, force: true }); } catch {}
 

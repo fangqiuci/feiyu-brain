@@ -4,6 +4,22 @@
 
 ---
 
+## 3.1.3（2026-12-05）
+
+**观点层/思维注入/打包自检修复。**
+
+- 观点按「原则集合」合并，不再因为 scope 是 bigram 而把「戊说」拆成成说/说流/流程/程太/太线，复制出五条只换情境标签的同文案观点。
+- 观点 id 改成稳定 ASCII hash，不再 `encodeURIComponent` 中文；30 条上限不会再被同义复制占满。
+- `thinking` 加 180 字硬上限，固定静态协议 + 动态规则，不再和 persona 无限抢预算。
+- `thinkingPolicy` 默认 `standard`（2 条）写进文档；compact/deep 仍可配。
+- `/think` 空窗也返回静态 1:1 协议，不再返回“还没有长出自己的经验”丢掉设定。
+- 采纳日志分开记 `conflict`（撞规则）/ `clean`（没撞）/ `empty`（没动态规则）/ `stale`（超过核对窗口）；指标加空窗/过期。
+- `test-schema-rc5` 的 kernel 工具数从 21 修成 22（3.1.2 加了 feiyu_calendar）。
+- `release` 预检加 schema/verify-package，打包后跑 verify-tarball；不再只跑 audit + check-api。
+- release 排除 `__pycache__` / `*.pyc`，并清理仓库里回潮的 pycache。
+- 修正 CHANGELOG 里“空窗保留提示”和“没命中不塞空窗”的自相矛盾；代码以无空窗为准。
+- MaiBot README 明确“只做假宿主测试，未真机验证”。
+
 ## 3.1.2（2026-12-05）
 
 **补录落盘修复。**
@@ -15,9 +31,8 @@
 - 新增 MaiBot（麦麦）原生适配：`chat.receive.before_process` → observe，`maisaka.replyer.before_request` → wake/extra_prompt；含假宿主测试、manifest 检查、打包脚本。
 - 新增 `docs/HOSTS.md` 宿主矩阵：说明“所有平台”用 HTTP 边车兜底，原生只做已验证宿主。
 - 思维层注入强化：`wakeLine` 顺序改为 persona → self → thinking → 当前状态；thinking 与 persona/stuck 一样不参与预算裁剪；新增强指令“先按判断再开口，不要先想一版再用它审”。
-- 思维空窗也保留 `【她的思维】`，明确写“这轮没有命中旧判断”，不伪造原则；真实命中与空窗分开计数。
-- 思维采纳核对：记录上一轮实际注入的规则，用 `reviewDraft` 的机器可判规则核对 final；指标增加注入/采纳/撞规则/采纳率。只检查可判规则，不做语义宣称。
 - 思维改为静态协议 + 动态判断：静态短协议每轮都在；动态最多 1/2/3 条，由 `thinkingPolicy` 控制；没命中不再塞空窗提示。
+- 思维采纳核对：记录上一轮实际注入的规则，用 `reviewDraft` 的机器可判规则核对 final；日志分开记 `conflict`（撞规则）/ `clean`（没撞）/ `empty`（没动态规则）/ `stale`（超过核对窗口），指标增加注入/撞规则/空窗/过期。
 - 鱼脑时间/节日：知道几点、几号、周几、今天什么节日（只名字）；意义问用户、教了落盘、重启还在；不访问外部日历。新增 `feiyu_calendar` 工具与 `POST /calendar`。
 
 ## 3.1.1（2026-12-05）

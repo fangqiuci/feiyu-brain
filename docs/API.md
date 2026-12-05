@@ -1,4 +1,4 @@
-# API 边界（3.1.2）
+# API 边界（3.1.3）
 
 > 由 `node scripts/check-api.mjs --write` 生成，不要手改。
 

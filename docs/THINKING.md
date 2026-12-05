@@ -87,6 +87,9 @@ standard  2 条（默认）
 deep      3 条
 ```
 
+静态协议 + 动态规则总长度硬上限 **180 字**。  
+超了截断动态部分，不允许 thinking 和 persona 无限抢预算。
+
 没命中时不伪造判断，也不塞“空窗提示”；静态协议仍在，动态部分为空。
 这样不是“省 token 就不注入”，而是把**每轮必带的长篇指令压成短静态协议，动态只给真正命中的规则**。
 
@@ -178,6 +181,17 @@ bornTraits（出厂人格） > 思维原则/经验（行为习惯） > 模型惯
 ```
 
 空窗计入 `wakeThinkingEmpty`，不计入 `wakeWithThinking`，避免“覆盖率”把空窗算成命中。
+
+采纳日志按结果分开：
+
+```
+conflict  撞规则
+clean     没撞（不能证明用了）
+empty     这轮没有动态规则
+stale     超过 10 分钟核对窗口
+```
+
+`thinkingOf().adherenceLog` 保留最近 20 条；`lastAdherence` 是最新一条。
 
 时间/节日另看：[CALENDAR.md](CALENDAR.md)。
 

@@ -24,7 +24,7 @@ process.env.DSH_HOST_MODULES = path.join(tmp, '@deepseek-ai');
 const plugin = await import(pathToFileURL(path.resolve('lib/dsh-plugin.mjs')).href);
 const registered = [];
 plugin.apply({ tools: { register: (o) => { registered.push(o); return () => {}; } } }, { brainId: 'x', dataDir: tmp });
-if (registered.length !== 21) throw new Error('kernel 应注册 21 个，实际 ' + registered.length);
+if (registered.length !== 22) throw new Error('kernel 应注册 22 个，实际 ' + registered.length);
 for (const t of registered) {
   if (t.parameters?.type === 'object') throw new Error('仍是整包 schema：' + t.name);
   for (const [k, v] of Object.entries(t.parameters ?? {})) {
@@ -32,4 +32,4 @@ for (const t of registered) {
   }
 }
 fs.rmSync(tmp, { recursive: true, force: true });
-console.log('✔ rc.5 平铺 schema 兼容（21 个工具）');
+console.log('✔ rc.5 平铺 schema 兼容（22 个工具）');

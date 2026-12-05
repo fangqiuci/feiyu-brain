@@ -33,6 +33,7 @@ try {
   } catch (e) {
     problems.push('AstrBot 回调模拟失败：' + String(e.stderr ?? e.message).slice(0, 180));
   }
+  fs.rmSync(path.join(SRC, '__pycache__'), { recursive: true, force: true });
 } catch (e) {
   problems.push('main.py 语法失败：' + String(e.stderr ?? e.message).slice(0, 160));
 }
