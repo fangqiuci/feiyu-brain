@@ -40,7 +40,11 @@ await t('GET /version', async () => { const r = await get('/version'); if (!r.bo
 await t('GET /status', async () => { const r = await get('/status?id=default'); if (!r.body || r.body.ok === false) throw new Error('status 空'); });
 await t('GET /identity', async () => { const r = await get('/identity?id=default'); if (r.status >= 500) throw new Error('5xx'); });
 await t('GET /verify', async () => { const r = await get('/verify?id=default'); if (r.status >= 500) throw new Error('5xx'); });
-await t('POST /init（空卡要拒绝）', async () => { const r = await post('/init', {}); if (r.body?.ok !== false) throw new Error('该拒'); });
+await t('POST /init（空卡生成默认卡）', async () => {
+  const r = await post('/init', { id: 'new_default' });
+  if (r.body?.ok !== true || !r.body?.default) throw new Error('该生成默认卡');
+  if (!(r.body.units > 0)) throw new Error('默认卡没单位');
+});
 await t('POST /wake（带 scene / isAtMe）', async () => {
   const a = await post('/wake', { id: 'default', sender: '路人', text: '在吗', audience: 'private', scene: 'working' });
   const b = await post('/wake', { id: 'default', sender: '路人', text: '在吗', audience: 'group', isAtMe: true });

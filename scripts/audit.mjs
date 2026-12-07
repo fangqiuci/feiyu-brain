@@ -1,4 +1,5 @@
 // 一次跑完所有"接线类"检查。
+process.env.FEIYU_DISABLE_AUTO_LOOP = '1';
 //
 //   node scripts/audit.mjs
 //

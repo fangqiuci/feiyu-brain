@@ -490,6 +490,14 @@ export function thinkingSection(brain, cue = '', { framing = false, limit = 2 } 
       .sort((a, b) => Number(b.confidence ?? 0) - Number(a.confidence ?? 0))
       .slice(0, 2);
   }
+  // 宿主实测会出现“有经验，但 cue 和 scope 没有 bigram 交集” → 每轮空窗。
+  // 这种情况下至少给一条她自己的旧经验（最高置信度），而不是永远只念静态协议。
+  if (!hits.length && String(cue ?? '').trim()) {
+    hits = t.experiences
+      .filter((e) => e.status === 'active' && e.features?.coldStart && Number(e.confidence ?? 0) >= 0.25)
+      .sort((a, b) => Number(b.confidence ?? 0) - Number(a.confidence ?? 0))
+      .slice(0, 1);
+  }
   if (!hits.length) {
     // 动态规则为空：只保留静态协议，由宿主放在 system prompt；不在这里伪造判断。
     // 换模型提示是事实，不能因为没命中规则就吞掉。

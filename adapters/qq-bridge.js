@@ -108,6 +108,7 @@ export function createBridgeAdapter({
       text: String(msg.tail || msg.plain || msg.text || ''),
       at: Number(msg.time) || Date.now(),
       isSelf: msg.isSelf === true,
+      app: 'qq',
       seq: msg.seq ?? msg.messageId,
     }, 'qq-bridge');
   }

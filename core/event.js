@@ -25,6 +25,7 @@ export function normalizeEvent(raw = {}, platform = 'unknown') {
   return {
     kind: raw.kind ?? 'message',
     platform: raw.platform ?? platform,
+    app: String(raw.app ?? raw.platform ?? platform ?? ''),
     chatId: String(raw.chatId ?? raw.channelId ?? 'unknown'),
     chatKind: raw.chatKind ?? (String(raw.chatId ?? '').startsWith('group') ? 'group' : 'private'),
     sender: String(raw.sender ?? raw.userName ?? raw.from ?? ''),

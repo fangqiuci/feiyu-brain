@@ -9,6 +9,8 @@ import path from 'node:path';
 import * as brain from '../index.js';
 import { apply } from '../lib/dsh-plugin.mjs';
 
+process.env.FEIYU_DISABLE_AUTO_LOOP = '1';
+
 let pass = 0;
 const fails = [];
 const t = (name, fn) => {

@@ -84,6 +84,16 @@ t('用包内的 cardText 能出生并唤醒（不依赖宿主目录）', () => {
   if (!snap.weights.count) throw new Error('没有抽到命题');
 });
 
+t('全新数据目录没有 roles/*.md 也能出生', () => {
+  const dataDir3 = fs.mkdtempSync(path.join(os.tmpdir(), 'feiyu-data3-'));
+  const roleDir3 = path.join(dataDir3, 'roles');
+  mod.configure({ dataDir: dataDir3, roleDir: roleDir3 });
+  const fy = mod.ensureBrain('fresh');
+  if (!fy.persona?.units?.length) throw new Error('默认卡没抽出命题');
+  if (fy.roleCard !== '小鲸鱼') throw new Error('默认卡名不对：' + fy.roleCard);
+  if (!fs.existsSync(path.join(roleDir3, '小鲸鱼.md'))) throw new Error('默认卡没落盘');
+});
+
 t('桥接适配器可用（给它一条已出生的鱼）', () => {
   const dataDir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'feiyu-data2-'));
   mod.configure({ dataDir: dataDir2 });

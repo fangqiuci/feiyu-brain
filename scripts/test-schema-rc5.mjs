@@ -1,5 +1,6 @@
 // 模拟 DSH 0.2.2-rc.5：defineTool 只收平铺参数、不认 type 数组。
 // 这个测试防止"条件拆包被重装覆盖"后再次整包 schema 把宿主弄挂。
+process.env.FEIYU_DISABLE_AUTO_LOOP = '1';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

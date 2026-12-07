@@ -17,6 +17,7 @@ import { styleVector, flowLevel, flowName, hashTraits, mulberry32 } from './core
 import { createBody, chooseBody, bodyLine, canDo, hasCapability, CAPABILITY, BODY_KINDS, BODY_PROFILES, recordAction } from './core/body.js';
 import { moodResidue } from './core/clock.js';
 import { DEFAULT_TZ, timeParts, todayInfo, festivalsFor, isTimeQuestion } from './core/calendar.js';
+import { DEFAULT_ROLE_NAME, DEFAULT_ROLE_CARD } from './core/default-role.js';
 import { expressiveness, expressLine, topicFit } from './core/audience.js';
 import { desireToReply, desireLine } from './core/desire.js';
 import { motivation, behaviorVector, DIMS } from './core/need.js';
@@ -276,6 +277,28 @@ export function resolveRoleCard(roleName) {
   return { name, file, text: fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '') };
 }
 
+/**
+ * 全新下载没有 roles/*.md 时，落一张默认卡再出生。
+ * 只在“一张 .md 都没有”时动手，绝不覆盖用户已有的卡。
+ */
+export function ensureDefaultRoleCard() {
+  const dir = roleDir();
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const md = fs.readdirSync(dir).filter((f) => f.toLowerCase().endsWith('.md'));
+    if (md.length) {
+      // 有多张卡但没写 current-role.json：别覆盖用户卡，给这条新鱼一份内存默认卡。
+      return resolveRoleCard() ?? { name: DEFAULT_ROLE_NAME, file: '', text: DEFAULT_ROLE_CARD, default: true, memoryOnly: true };
+    }
+    const file = path.join(dir, `${DEFAULT_ROLE_NAME}.md`);
+    fs.writeFileSync(file, DEFAULT_ROLE_CARD, 'utf8');
+    return { name: DEFAULT_ROLE_NAME, file, text: DEFAULT_ROLE_CARD, default: true };
+  } catch {
+    // 目录不可写时内存里也能出生，不把新用户挡在门外
+    return { name: DEFAULT_ROLE_NAME, file: '', text: DEFAULT_ROLE_CARD, default: true, memoryOnly: true };
+  }
+}
+
 function refreshBrief(brain) {
   // brief 多长，由人设算——话少的鱼，连介绍自己都懒得说全
   const prof = speechProfile(brain.persona.traits);
@@ -305,7 +328,7 @@ function dominantStyle(style) {
 export function birth({ id = DEFAULT_ID, relation = 'parent', address = '', cardText, cardName, body } = {}) {
   const card = cardText
     ? { name: cardName ?? id, text: cardText }
-    : resolveRoleCard();
+    : (resolveRoleCard() ?? ensureDefaultRoleCard());
   if (!card?.text) {
     throw new Error(`找不到角色卡：请传 cardText，或把 ${roleDir()}/<角色>.md 放好`);
   }
@@ -609,9 +632,9 @@ function calendarWakeLines(brain, cue = '', now = nowMs()) {
   return seg;
 }
 
-export const WAKE_SECTIONS = ['persona', 'self', 'desire', 'thought', 'hunger', 'voice', 'thinking', 'time', 'today', 'ask', 'wants', 'expect', 'threads', 'relation', 'bond', 'concept', 'flow', 'body', 'mood', 'recent', 'memory', 'exchange', 'search', 'stuck'];
+export const WAKE_SECTIONS = ['persona', 'self', 'elsewhere', 'desire', 'thought', 'hunger', 'voice', 'thinking', 'time', 'today', 'ask', 'wants', 'expect', 'threads', 'relation', 'bond', 'concept', 'flow', 'body', 'mood', 'recent', 'memory', 'exchange', 'search', 'stuck'];
 /** 预算不够时的砍法：越靠后越先砍。thinking 紧跟身份，且不参与预算裁剪。 */
-const WAKE_PRIORITY = ['persona', 'self', 'thinking', 'time', 'today', 'ask', 'desire', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'concept', 'bond', 'mood', 'recent', 'flow', 'memory', 'exchange', 'body', 'search', 'stuck'];
+const WAKE_PRIORITY = ['persona', 'self', 'elsewhere', 'thinking', 'time', 'today', 'ask', 'desire', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'concept', 'bond', 'mood', 'recent', 'flow', 'memory', 'exchange', 'body', 'search', 'stuck'];
 
 /**
  * 把唤醒拆成两块：身份（人设卡+此刻）和判断（思维层）。
@@ -724,6 +747,20 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   // 「我是谁」——会跟着经历长的那一句
   const nar = brain.self?.narrativeText ?? brain.self?.narrative;
   if (nar) seg.self = `【我是谁】${nar}`;
+
+  // 平台记忆：她在 QQ/抖音看到的，回到别的平台也能浮上来，不再“得自己调”。
+  try {
+    const apps = appSummary(brain.memory, brain.persona.traits);
+    const rows = Object.entries(apps)
+      .filter(([, v]) => v?.lastLeft || (v?.favorite ?? []).length || Number(v?.seen ?? 0) > 0)
+      .slice(0, 3)
+      .map(([app, v]) => {
+        const left = String(v?.lastLeft ?? '').replace(/\s+/g, ' ').slice(0, 48);
+        const fav = (v?.favorite ?? []).map(String).filter(Boolean).slice(0, 2).join('/');
+        return `${app}：${left || `看过 ${Number(v?.seen ?? 0)} 条`}${fav ? `（爱看 ${fav}）` : ''}`;
+      });
+    if (rows.length) seg.elsewhere = `【在别处看到的】${rows.join('；')}`.slice(0, 180);
+  } catch { /* 平台记忆读失败不影响唤醒 */ }
 
   // 时间 / 节日：只在跨天、时间过期或用户问时间时出现，避免每轮烧 token
   if (want.has('time') || want.has('today') || want.has('ask')) {
@@ -937,6 +974,12 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
  *                     免得两套各说各话、token 翻倍
  *   remember = true   写进记忆（默认）
  */
+const PROMPT_NOISE_RE = /^\s*【(当前时间|当前角色|会话令牌|脑内状态|当前状态|系统提示|角色卡)/;
+function looksLikePromptNoise(text = '') {
+  const t = String(text ?? '').trim();
+  return t.length >= 24 && PROMPT_NOISE_RE.test(t);
+}
+
 export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
   const brain = ensureBrain(id);
   bumpHost(brain, 'observe');
@@ -954,6 +997,16 @@ export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
     ? event
     : normalizeEvent(event, event.platform);
   const ev = { ...evBase, ...kept };
+
+  // 宿主把整段 system prompt 当“用户消息”喂进来时，别把它记成经历。
+  // 这类噪音会挤掉真正的记忆，而且会让检索以为她经历过提示词。
+  if (looksLikePromptNoise(ev.text ?? ev.what ?? '')) {
+    brain.meta = brain.meta ?? {};
+    brain.meta.observeRejected = Number(brain.meta.observeRejected ?? 0) + 1;
+    appendAudit(id, { kind: 'observe-rejected', reason: 'prompt-noise', preview: String(ev.text ?? ev.what).slice(0, 40) });
+    scheduleSave(brain);
+    return { brain, consistent: [], conflicting: [], label: brain.meta.lastLabel, evolved: false, remembered: false, rejected: 'prompt-noise' };
+  }
 
   const consistent = ev.consistent ?? matchUnits(brain.persona.units, ev.text ?? '').consistent;
   const conflicting = ev.conflicting ?? matchUnits(brain.persona.units, ev.text ?? '').conflicting;
@@ -1105,6 +1158,8 @@ export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
     const ep = addEpisode(brain.memory, {
       who: obs.who ?? '',
       what: obs.what,
+      app: ev.app ?? ev.platform ?? '',
+      platform: ev.platform ?? ev.app ?? '',
       emotionalWeight: sev.severity,
       ...(sev.severity >= 0.25 ? { expiresAt: at + Math.round((21 + sev.severity * 180) * 86400000) } : {}),
       feel: ev.feel ?? '',
@@ -2911,6 +2966,24 @@ function normalizeBrain(brain) {
   if (!brain.calendar.meanings || typeof brain.calendar.meanings !== 'object') brain.calendar.meanings = {};
   if (!brain.calendar.asked || typeof brain.calendar.asked !== 'object') brain.calendar.asked = {};
   if (brain.calendar.pending && typeof brain.calendar.pending !== 'object') brain.calendar.pending = null;
+
+  // 老鱼迁移：已经活了一段时间、却一个情绪词都没有——不是“阶段一”，是旧档缺词。
+  // 新鱼仍然从“说不清”开始学；这里只补 old fish，且只补一次。
+  try {
+    const oldFish = (brain.memory.episodes?.length ?? 0) >= 50 || Number(brain.meta.observations ?? 0) >= 100;
+    if (oldFish && !Object.keys(brain.vocab).length && !brain.meta.vocabMigrated) {
+      for (const w of ['委屈', '生气', '高兴', '失落', '烦', '慌', '得意', '无聊', '累', '暖']) {
+        const p = emotion.PROTOTYPES[w];
+        if (!p) continue;
+        brain.vocab[w] = {
+          pad: [...p.pad], cause: p.cause, body: p.body, action: p.action,
+          instances: [], sources: ['migration'], learnedAt: Date.now(),
+        };
+      }
+      brain.meta.vocabMigrated = 'seed-20261207';
+      brain.meta.vocabMigrationAt = Date.now();
+    }
+  } catch { /* 迁移失败不挡读档 */ }
   return brain;
 }
 
@@ -3895,9 +3968,22 @@ export function coldStartFor(id = DEFAULT_ID) {
 export function absorbColdStartFor(id = DEFAULT_ID, { answers = [], model = '' } = {}) {
   const b = ensureBrain(id);
   const r = absorbColdStart(b, { answers, model });
-  if (r.ok) { saveBrain(b); writeThinkingFile(b.id, b.thinking, { merge: true }); }
+  if (r.ok) {
+    // 兼容旧宿主/旧报告：既看 thinking.coldStart，也看 meta.coldstart。
+    b.meta = b.meta ?? {};
+    b.meta.coldstart = {
+      ok: true,
+      added: r.added,
+      total: r.total,
+      answers: (b.thinking?.coldStart?.answers ?? []).length,
+      at: Date.now(),
+    };
+    saveBrain(b);
+    writeThinkingFile(b.id, b.thinking, { merge: true });
+  }
   return {
     ok: r.ok, added: r.added, invalid: r.invalid ?? 0, total: r.total,
+    coldstart: b.meta?.coldstart ?? null,
     text: r.ok
       ? '冷启动记下 ' + r.added + ' 条倾向。'
       : '没有可用的回答。answers 应为 [{"scene":"...","answer":"..."}]，不是字符串数组。',

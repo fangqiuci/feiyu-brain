@@ -362,8 +362,8 @@ export function extractUnits(cardText, { max = 200, log = null } = {}) {
     else if (quote) text = quote[1];
     else if (!line.startsWith('#')) {
       // 普通段落也算命题；但太短的行多半是标题或噪音。
-      // 例外：以"你是/我叫/本体是"开头的短句就是身份，不能因为短就丢。
-      if (line.length >= 8 || IDENTITY_RE.test(line)) text = line;
+      // 例外：身份/约束短句不能因为短就丢（比如「不删记忆。」）。
+      if (line.length >= 8 || IDENTITY_RE.test(line) || CONSTRAINT_RE.test(line) || /^(不删|不能|不许|不准|禁止|别)/.test(line)) text = line;
       else { drop(line, 'too-short-line'); continue; }
     }
     if (!text) { drop(line, 'heading-ish'); continue; }
@@ -404,30 +404,33 @@ export function lintCard(cardText) {
   const kept = trace.filter((l) => l.kept);
   const dropped = trace.filter((l) => !l.kept);
 
-  // 像"操作手册"的行：讲工具、参数、步骤、调用
-  const OPS_RE = /(工具|参数|调用|返回值|命令|步骤|流程|接口|配置|json|yaml|npm|dsh |插件|安装|路径|http|api|shell|脚本|报错|日志)/i;
-  const opsLines = kept.filter((l) => OPS_RE.test(l.text));
+  // 像“操作手册”的行：讲调用、参数、命令、安装、报错。
+  // 不能只看“工具/插件”两个词——「不是谁的工具」是身份，不是手册。
+  const OPS_STRONG_RE = /(调用|参数|返回值|命令行|命令|步骤|接口|配置|json|yaml|npm|dsh |安装|部署|http|api|shell|脚本|报错|日志|路径)/i;
+  const OPS_WEAK_RE = /(工具|插件)/;
+  const OPS_ACTION_RE = /(调用|安装|配置|打开|查询|执行|运行|卸载)/;
+  const opsLines = kept.filter((l) => OPS_STRONG_RE.test(l.text) || (OPS_WEAK_RE.test(l.text) && OPS_ACTION_RE.test(l.text)));
   const opsSections = [...new Set(opsLines.map((l) => l.section).filter(Boolean))];
 
-  return {
+  const out = {
     units: units.length,
     byKind: units.reduce((acc, u) => { acc[u.kind] = (acc[u.kind] ?? 0) + 1; return acc; }, {}),
     kept: kept.map((l) => ({ text: l.text, kind: l.kind, section: l.section })),
-    dropped: dropped.map((l) => ({ text: l.text.slice(0, 60), reason: l.reason })),
-    /** 这些行更像"操作手册"，建议拆到单独文件，别留在人设里 */
+    dropped: dropped.map((l) => ({ text: l.text.slice(0, 120), reason: l.reason, section: l.section })),
+    /** 这些行更像“操作手册”，建议拆到单独文件，别留在人设里 */
     suggestSplit: opsLines.map((l) => ({ text: l.text.slice(0, 80), section: l.section })),
     suggestSplitSections: opsSections,
-    /** 命题预览：抽完之后她到底"是谁" */
+    /** 命题预览：抽完之后她到底“是谁” */
     preview: units.slice(0, 20).map((u) => `${u.id} [${u.kind}] ${u.text}`),
   };
+
   // 手写值认不出的，体检时直接说
   try {
     const { hints } = parseTraitHints({}, cardText);
     const bad = hints.filter((h) => h.value === null);
-    if (bad.length && out && typeof out === 'object') {
-      out.badHints = bad.map((h) => ({ name: h.name, raw: h.raw }));
-    }
+    if (bad.length) out.badHints = bad.map((h) => ({ name: h.name, raw: h.raw }));
   } catch { /* 忽略 */ }
+  return out;
 }
 
 /**

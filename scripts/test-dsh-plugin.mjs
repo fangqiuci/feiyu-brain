@@ -9,6 +9,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+process.env.FEIYU_DISABLE_AUTO_LOOP = '1';
+
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'feiyu-dsh-'));
 const roles = path.join(tmp, 'roles');
 fs.mkdirSync(roles, { recursive: true });
@@ -159,8 +161,9 @@ await ta('没有角色卡时给的是人话，不是堆栈', async () => {
   const line = raw.trim().split('\n').filter(Boolean).pop() ?? '{}';
   const out = JSON.parse(line);
   if (out.ok === 'THROW') throw new Error('抛异常了：' + out.text);
-  if (out.ok !== false) throw new Error('找不到卡竟然成功了：' + JSON.stringify(out).slice(0, 160));
-  if (!/角色卡|roleDir|current-role/.test(out.text)) throw new Error(`提示没有可操作性：${out.text}`);
+  // 3.1.4：没有 roles/*.md 时不再报错，自动生成默认卡
+  if (out.ok !== true) throw new Error('新下载没有默认卡：' + JSON.stringify(out).slice(0, 160));
+  if (!/小鲸鱼|roleCard|默认/.test(out.text)) throw new Error(`没有说明默认卡：${out.text}`);
 });
 
 await ta('feiyu_feel 能产出感受（词表空时是"说不清"）', async () => {

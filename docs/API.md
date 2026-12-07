@@ -1,10 +1,10 @@
-# API 边界（3.1.3）
+# API 边界（3.1.4）
 
 > 由 `node scripts/check-api.mjs --write` 生成，不要手改。
 
-共 222 个导出。
+共 223 个导出。
 
-## life（16）
+## life（17）
 
 出生、配置、数据目录、存/取整条鱼
 
@@ -22,6 +22,7 @@ api.life.importBrain
 api.life.isDataDirInsidePackage
 api.life.listBrains
 api.life.resolveRoleCard
+api.life.ensureDefaultRoleCard
 api.life.roleDir
 api.life.runtimeOptions
 api.life.stuckOf
