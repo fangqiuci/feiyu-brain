@@ -434,6 +434,32 @@ async function run() {
       return;
     }
 
+    case 'proxy': {
+      const { startOpenAIProxy } = await import('./lib/openai-proxy.mjs');
+      const flag = (f) => {
+        const i = args.indexOf(f);
+        return i >= 0 ? args[i + 1] : undefined;
+      };
+      const port = Number(flag('--port') ?? 7790);
+      const host = flag('--host') ?? '127.0.0.1';
+      const token = flag('--token') ?? process.env.FEIYU_PROXY_TOKEN ?? '';
+      const upstream = flag('--upstream') ?? process.env.FEIU_UPSTREAM_URL ?? 'https://api.deepseek.com';
+      const upstreamKey = flag('--upstream-key') ?? process.env.FEIYU_UPSTREAM_KEY ?? process.env.DEEPSEEK_API_KEY ?? '';
+      const defaultModel = flag('--model') ?? process.env.FEIYU_PROXY_MODEL ?? '';
+      const who = flag('--who') ?? '桌宠用户';
+      if (!upstreamKey) line('提示：没给 --upstream-key / FEIYU_UPSTREAM_KEY / DEEPSEEK_API_KEY，上游可能要求鉴权。');
+      const s = await startOpenAIProxy(brain, { id: ID, port, host, token, upstream, upstreamKey, defaultModel, who });
+      line(`OpenAI 兼容层：${s.url}/v1`);
+      line(`鱼：${ID}　token：${token ? '已设（宿主 API Key 填这个）' : '没设（只允许本机）'}`);
+      line('');
+      line('Coopanion：自定义供应商 base_url 填 ' + s.url + '/v1，路径 /chat/completions');
+      line('pet：base_url 填 ' + s.url + '，chat_path 填 /v1/chat/completions');
+      line('模型名可以保留宿主原来的；如果填 feiyu-brain，会映射到 --model。');
+      line('Ctrl+C 停。');
+      await new Promise(() => {});
+      return;
+    }
+
     case 'serve': {
       const { serve } = await import('./lib/serve.mjs');
       const flag = (f) => {

@@ -115,6 +115,8 @@ DSH 插件现在会自动接：用户消息进 inbox 时 `observe`，每一步�
 > 老鱼怎么保住人格和记忆？[docs/OLD-FISH-MIGRATION.md](docs/OLD-FISH-MIGRATION.md)。
 > memU 的旧记忆怎么带时间/来源/权重迁进来？[docs/MEMU-IMPORT.md](docs/MEMU-IMPORT.md)。
 > 手机端怎么连？[docs/MOBILE.md](docs/MOBILE.md)：`npx feiyu serve --lan`。
+> QQ 私聊/群聊怎么共享记忆？[docs/QQ-SHARED-MEMORY.md](docs/QQ-SHARED-MEMORY.md)。
+> Coopanion / pet 怎么接？[docs/COOPANION-PET.md](docs/COOPANION-PET.md)：`npx feiyu proxy`。
 
 ## 三件要知道的事
 

@@ -4,6 +4,13 @@
 
 ---
 
+## 3.1.7（2026-12-07）
+
+- 新增 OpenAI 兼容层 `npx feiyu proxy`：Coopanion / pet 把 base_url 指过来，鱼脑负责 observe、wakeParts 注入、转发上游、回复回写；支持 JSON 与 SSE。
+- `lib/openai-proxy.mjs`：`/v1/chat/completions`、`/v1/models`、`/health`；支持 token、上游 key、默认模型别名 `feiyu-brain`。
+- 文档：`docs/COOPANION-PET.md`；测试：`scripts/test-openai-proxy.mjs`。
+- 3.1.6 的一次性更新提醒保留。
+
 ## 3.1.6（2026-12-07）
 
 - 一次性更新提醒：`feiyu_status` 第一次显示 3.1.5 更新说明，写 `update-notice.json` 后不再重复；不联网、不轮询、不影响唤醒。
