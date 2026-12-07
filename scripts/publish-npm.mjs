@@ -105,6 +105,7 @@ const res = await fetch(url, {
 });
 
 const text = await res.text();
+console.log(`HTTP ${res.status} ${res.headers.get('npm-notice') ?? ''}`.trim());
 if (!res.ok) {
   console.error(`发布失败 HTTP ${res.status}`);
   console.error(text.slice(0, 800));

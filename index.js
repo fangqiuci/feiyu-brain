@@ -264,10 +264,11 @@ export function resolveRoleCard(roleName) {
       name = null;
     }
   }
-  // 没写 current-role.json 时别直接放弃：roles/ 里只有一张卡，那就是她
+  // 没写 current-role.json 时别直接放弃：roles/ 里只有一张卡，那就是她。
+  // README.md 不是卡，不能把它当成人设。
   if (!name) {
     try {
-      const md = fs.readdirSync(roleDir()).filter((f) => f.toLowerCase().endsWith('.md'));
+      const md = fs.readdirSync(roleDir()).filter((f) => f.toLowerCase().endsWith('.md') && !/^readme\.md$/i.test(f));
       if (md.length === 1) name = md[0].replace(/\.md$/i, '');
     } catch { /* 目录都没有 */ }
   }
@@ -285,7 +286,7 @@ export function ensureDefaultRoleCard() {
   const dir = roleDir();
   try {
     fs.mkdirSync(dir, { recursive: true });
-    const md = fs.readdirSync(dir).filter((f) => f.toLowerCase().endsWith('.md'));
+    const md = fs.readdirSync(dir).filter((f) => f.toLowerCase().endsWith('.md') && !/^readme\.md$/i.test(f));
     if (md.length) {
       // 有多张卡但没写 current-role.json：别覆盖用户卡，给这条新鱼一份内存默认卡。
       return resolveRoleCard() ?? { name: DEFAULT_ROLE_NAME, file: '', text: DEFAULT_ROLE_CARD, default: true, memoryOnly: true };
@@ -632,9 +633,9 @@ function calendarWakeLines(brain, cue = '', now = nowMs()) {
   return seg;
 }
 
-export const WAKE_SECTIONS = ['persona', 'self', 'elsewhere', 'desire', 'thought', 'hunger', 'voice', 'thinking', 'time', 'today', 'ask', 'wants', 'expect', 'threads', 'relation', 'bond', 'concept', 'flow', 'body', 'mood', 'recent', 'memory', 'exchange', 'search', 'stuck'];
+export const WAKE_SECTIONS = ['persona', 'self', 'elsewhere', 'desire', 'thought', 'hunger', 'voice', 'thinking', 'time', 'today', 'ask', 'emotionAsk', 'wants', 'expect', 'threads', 'relation', 'bond', 'concept', 'flow', 'body', 'mood', 'recent', 'memory', 'exchange', 'search', 'stuck'];
 /** 预算不够时的砍法：越靠后越先砍。thinking 紧跟身份，且不参与预算裁剪。 */
-const WAKE_PRIORITY = ['persona', 'self', 'elsewhere', 'thinking', 'time', 'today', 'ask', 'desire', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'concept', 'bond', 'mood', 'recent', 'flow', 'memory', 'exchange', 'body', 'search', 'stuck'];
+const WAKE_PRIORITY = ['persona', 'self', 'elsewhere', 'thinking', 'time', 'today', 'ask', 'emotionAsk', 'desire', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'concept', 'bond', 'mood', 'recent', 'flow', 'memory', 'exchange', 'body', 'search', 'stuck'];
 
 /**
  * 把唤醒拆成两块：身份（人设卡+此刻）和判断（思维层）。
@@ -771,6 +772,19 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
         if (want.has(k) && cal[k]) seg[k] = cal[k];
       }
     } catch { /* 日历失败不影响唤醒 */ }
+  }
+
+  // 非主人提出的情绪词：只问一次主人，主人确认前不写入词表
+  if (want.has('emotionAsk')) {
+    try {
+      const p = brain.meta?.emotionProposal;
+      if (p?.word && !p.asked) {
+        const cause = String(p.cause ?? '').replace(/\s+/g, ' ').slice(0, 48);
+        seg.emotionAsk = `【想问】${p.by ?? '有人'}说「${p.word}」${cause ? `：${cause}` : ''}。要按这个记住吗？`;
+        p.asked = true;
+        saveBrain(brain);
+      }
+    } catch { /* 情绪提案失败不影响唤醒 */ }
   }
 
   // 缺位：那个人不在了。关系没断，但状态要说出来——
@@ -1282,6 +1296,7 @@ export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
   brain.meta.lastObservationAt = at;
   // 她刚问过“今天是什么日子”，下一句像回答就记成候选意义；不像就不硬收。
   try { learnCalendarAnswer(brain, ev.text ?? ev.what ?? '', at); } catch { /* 学不到不影响聊天 */ }
+  try { handleEmotionProposalAnswer(brain, ev.text ?? ev.what ?? '', ev.who ?? ev.sender ?? ''); } catch { /* 确认失败不影响聊天 */ }
   refreshBrief(brain);
   scheduleSave(brain);
   return { brain, consistent, conflicting, label: brain.meta.lastLabel, evolved: doEvolve, remembered: doRemember };
@@ -1535,8 +1550,11 @@ export function importEpisodes(id = DEFAULT_ID, list = [], { source = 'import' }
   let imported = 0;
   let skipped = 0;
   const touched = new Map(); // who → 次数
+  const seenSource = new Set((brain.memory.episodes ?? []).map((e) => e.sourceKey).filter(Boolean));
 
   for (const it of Array.isArray(list) ? list : []) {
+    const sourceKey = String(it?.sourceKey ?? '');
+    if (sourceKey && seenSource.has(sourceKey)) { skipped += 1; continue; }
     const what = String(it?.text ?? it?.what ?? '').trim();
     if (!what) { skipped += 1; continue; }
     const at = Number(it?.at) || nowMs();
@@ -1554,10 +1572,16 @@ export function importEpisodes(id = DEFAULT_ID, list = [], { source = 'import' }
       context: it.context ?? null,
       strategy: it.strategy ?? null,
       evidence: it.via ?? source,
-      source, // live | import | diary
+      source,
+      // 迁移记忆保留来源 id / 分数 / 重要性；what 仍是可检索正文
+      ...(sourceKey ? { sourceKey } : {}),
+      ...(Number.isFinite(Number(it.weight)) ? { weight: Number(it.weight) } : {}),
+      ...(it.importance === true ? { important: true } : {}),
+      ...(it.memu ? { memu: it.memu } : {}),
       // 搬进来的是「已经沉淀过的」——它在宿主那边活过了，不该再按新经历老化
       ...(source === 'import' ? { longTerm: Boolean(it.longTerm ?? false) } : {}),
     }, nowMs());
+    if (sourceKey) seenSource.add(sourceKey);
     // 关键：历史 at 通常 <= meta._shardAt，saveBrain 的 fresh 过滤不会把它分片；
     // 不直接 append 就会只加进内存、下次写档被清掉。补录必须自己落年档。
     try {
@@ -1832,6 +1856,103 @@ export function learnEmotion(id = DEFAULT_ID, word, { pad, sources = [], cause =
     appendAudit(id, { kind: 'learn-emotion', word, sources: r.sources });
   }
   return { ...r, stage: emotion.stageOf(brain.vocab), knownWords: Object.keys(brain.vocab).length };
+}
+
+function emotionOwner(brain) {
+  return String(brain?.relation?.address ?? '').trim() || '主人';
+}
+
+function normalizeEmotionPad(pad) {
+  if (!Array.isArray(pad) || pad.length < 3) return undefined;
+  const out = pad.map(Number);
+  return out.every((x) => Number.isFinite(x)) ? out.slice(0, 3) : undefined;
+}
+
+/**
+ * 非主人提出一个情绪词：不直接学，先挂 pending，等主人确认。
+ * 主人自己提出：视为已确认，直接学（两个来源：owner + owner-confirmed）。
+ */
+export function proposeEmotion(id = DEFAULT_ID, { word = '', pad, cause = '', by = '' } = {}) {
+  const brain = ensureBrain(id);
+  const w = String(word ?? '').trim().slice(0, 20);
+  if (!w) return { ok: false, error: '要给情绪词' };
+  const owner = emotionOwner(brain);
+  const proposer = String(by ?? '').trim() || '某人';
+  const p = normalizeEmotionPad(pad);
+  if (proposer === owner) {
+    const r = learnEmotion(id, w, { pad: p, cause: String(cause ?? '').slice(0, 160), sources: [`owner:${proposer}`, 'owner-confirmed'] });
+    return { ...r, confirmed: true, by: proposer };
+  }
+  brain.meta = brain.meta ?? {};
+  brain.meta.emotionProposal = {
+    word: w,
+    pad: p ?? null,
+    cause: String(cause ?? '').slice(0, 160),
+    by: proposer,
+    at: Date.now(),
+    asked: false,
+  };
+  saveBrain(brain);
+  appendAudit(id, { kind: 'emotion-proposal', word: w, by: proposer, askedOwner: owner });
+  return { ok: true, status: 'pending-owner', word: w, by: proposer, owner, text: `记下了 ${proposer} 的说法，要先问 ${owner}。` };
+}
+
+export function emotionProposalOf(id = DEFAULT_ID) {
+  const brain = ensureBrain(id);
+  const p = brain.meta?.emotionProposal;
+  if (!p) return { ok: true, pending: null, owner: emotionOwner(brain) };
+  return { ok: true, pending: { ...p, owner: emotionOwner(brain) } };
+}
+
+/** 主人确认后才真正写入词表。 */
+export function confirmEmotionProposal(id = DEFAULT_ID, { by = '' } = {}) {
+  const brain = ensureBrain(id);
+  const p = brain.meta?.emotionProposal;
+  if (!p?.word) return { ok: false, error: '没有待确认的情绪词' };
+  const owner = emotionOwner(brain);
+  const who = String(by ?? '').trim() || owner;
+  if (who !== owner) return { ok: false, error: `只有 ${owner} 能确认，${who} 不行` };
+  const r = emotion.learn(brain.vocab, p.word, {
+    pad: p.pad ?? undefined,
+    cause: p.cause ?? '',
+    sources: [String(p.by ?? '某人'), `owner:${owner}`],
+  });
+  if (!r.learned) return { ...r, ok: false, stage: emotion.stageOf(brain.vocab), knownWords: Object.keys(brain.vocab).length };
+  brain.vocab = r.vocab;
+  delete brain.meta.emotionProposal;
+  saveBrain(brain);
+  appendAudit(id, { kind: 'learn-emotion-confirmed', word: p.word, by: p.by, owner });
+  return { ...r, ok: true, stage: emotion.stageOf(brain.vocab), knownWords: Object.keys(brain.vocab).length, confirmedBy: owner };
+}
+
+export function rejectEmotionProposal(id = DEFAULT_ID, { by = '' } = {}) {
+  const brain = ensureBrain(id);
+  const p = brain.meta?.emotionProposal;
+  if (!p) return { ok: true, rejected: false };
+  const owner = emotionOwner(brain);
+  const who = String(by ?? '').trim() || owner;
+  if (who !== owner) return { ok: false, error: `只有 ${owner} 能拒绝` };
+  delete brain.meta.emotionProposal;
+  saveBrain(brain);
+  appendAudit(id, { kind: 'emotion-proposal-rejected', word: p.word, by: p.by, owner });
+  return { ok: true, rejected: true, word: p.word };
+}
+
+/** 主人回“可以/记住/不”，在下一句观察里消化。 */
+function handleEmotionProposalAnswer(brain, text, who = '') {
+  const p = brain.meta?.emotionProposal;
+  if (!p?.asked) return null;
+  const owner = emotionOwner(brain);
+  if (String(who ?? '').trim() !== owner) return null;
+  const t = String(text ?? '').trim();
+  if (!t || t.length > 24) return null;
+  if (/^(可以|记住|要|对|好|行|嗯|确认|学|记住吧|可以记住)/.test(t)) {
+    return confirmEmotionProposal(brain.id, { by: owner });
+  }
+  if (/^(不|别|不用|算了|拒绝|不要)/.test(t)) {
+    return rejectEmotionProposal(brain.id, { by: owner });
+  }
+  return null;
 }
 
 /** 阶段三：从 ≥3 个实例里自己归纳出这个词的含义。 */
@@ -4193,6 +4314,10 @@ export function forgetCache(id) {
  *   fy.observe(event)
  *   fy.tick()
  */
+export function hasBrain(id = DEFAULT_ID) {
+  return fs.existsSync(path.join(brainDir(id), 'brain.json'));
+}
+
 export function createBrain(options = {}) {
   configure({
     dataDir: options.dataDir,
@@ -4201,10 +4326,11 @@ export function createBrain(options = {}) {
     ttl: options.ttlPolicy,
   });
   const id = options.id ?? DEFAULT_ID;
+  const existing = loadBrain(id);
 
-  // 第一次建这条鱼时，把关系和称呼一起落进去——
-  // 以前只有传 cardText 才会走到 birth，导致 relation/address 被静默忽略。
-  if (options.cardText || !loadBrain(id)) {
+  // 老鱼保护：已经有脑时，绝不因为传了 cardText 就重新 birth。
+  // 换卡走 importRoleCard；新鱼才 birth。
+  if (!existing) {
     birth({
       id,
       relation: options.relation ?? 'parent',
@@ -4213,6 +4339,13 @@ export function createBrain(options = {}) {
       cardName: options.cardName ?? id,
     });
     forgetCache(id);
+  } else if (options.cardText && options.replaceCard) {
+    importRoleCard(id, options.cardText, { name: options.cardName ?? id, source: 'createBrain-replace' });
+    if (options.relation || options.address) {
+      const b = ensureBrain(id);
+      b.relation = { ...(b.relation ?? {}), type: options.relation ?? b.relation?.type ?? 'parent', address: options.address ?? b.relation?.address ?? '' };
+      saveBrain(b);
+    }
   }
 
   const brain = ensureBrain(id);

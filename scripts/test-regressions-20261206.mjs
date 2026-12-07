@@ -114,5 +114,14 @@ t('有旧经验的鱼补一次情绪词表，不只是“说不清”', () => {
   ok(n.meta.vocabMigrated, '没记迁移标记');
 });
 
+t('roles 里只有 README.md 时不能把它当角色卡', () => {
+  const d = fresh('readme');
+  fs.mkdirSync(d.roles, { recursive: true });
+  fs.writeFileSync(path.join(d.roles, 'README.md'), '# 角色卡说明\n- 这不是卡。', 'utf8');
+  const b = B.ensureBrain('readme');
+  eq(b.roleCard, '小鲸鱼');
+  ok(fs.existsSync(path.join(d.roles, '小鲸鱼.md')), '默认卡没落盘');
+});
+
 console.log(`\n通过 ${pass} 项，失败 ${fails.length} 项`);
 if (fails.length) { fails.forEach((f) => console.log('  ✘ ' + f)); process.exit(1); }

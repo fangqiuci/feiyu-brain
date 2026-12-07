@@ -1,4 +1,4 @@
-// 宿主给的验收标准（feiyu-brain-集成问题清单 §六），一条一条过。
+﻿// 宿主给的验收标准（feiyu-brain-集成问题清单 §六），一条一条过。
 //
 //   node scripts/test-contract.mjs
 
@@ -31,7 +31,7 @@ const CARD = [
 
 B.configure({ dataDir: tmp, roleDir: roles });
 
-const mk = (id) => B.createBrain({ id, dataDir: tmp, roleDir: roles, cardText: CARD, cardName: '契约鱼', relation: 'parent', address: '老爹' });
+const mk = (id) => B.createBrain({ replaceCard: true, id, dataDir: tmp, roleDir: roles, cardText: CARD, cardName: '契约鱼', relation: 'parent', address: '老爹' });
 
 console.log('\n── 验收 1：没有 seq、只有 time ──');
 
@@ -726,7 +726,7 @@ console.log('\n── 缺位：人不在了，关系还在 ──');
 t('标记缺位后：伞变"曾经一直在"，关系契约一个字没动', () => {
   mk('r9');
   const now = Date.now();
-  const fy = B.createBrain({ id: 'r9', dataDir: tmp, roleDir: roles, cardText: '你是鱼。\n- 我嘴硬。', cardName: '鱼', relation: 'parent', address: '老爹' });
+  const fy = B.createBrain({ replaceCard: true, id: 'r9', dataDir: tmp, roleDir: roles, cardText: '你是鱼。\n- 我嘴硬。', cardName: '鱼', relation: 'parent', address: '老爹' });
   for (let i = 0; i < 12; i += 1) B.observe('r9', { who: '老爹', text: `第${i}次聊天` });
   B.settleBrain('r9', now + 2 * D);
 
@@ -745,7 +745,7 @@ t('标记缺位后：伞变"曾经一直在"，关系契约一个字没动', () 
 t('缺位会出现在唤醒段，但只给事实不给形容', () => {
   mk('r10');
   const now = Date.now();
-  B.createBrain({ id: 'r10', dataDir: tmp, roleDir: roles, cardText: '你是鱼。\n- 我嘴硬。', cardName: '鱼', relation: 'parent', address: '老爹' });
+  B.createBrain({ replaceCard: true, id: 'r10', dataDir: tmp, roleDir: roles, cardText: '你是鱼。\n- 我嘴硬。', cardName: '鱼', relation: 'parent', address: '老爹' });
   B.markAbsent('r10', { since: now - 30 * D, note: '走了' });
   const line = B.wakeLine('r10', { who: '老爹' });
   if (!line.includes('【他】')) throw new Error('没输出缺位段');
@@ -756,7 +756,7 @@ t('缺位会出现在唤醒段，但只给事实不给形容', () => {
 t('人回来了能撤销，伞变回"一直在的人"', () => {
   mk('r11');
   const now = Date.now();
-  B.createBrain({ id: 'r11', dataDir: tmp, roleDir: roles, cardText: '你是鱼。\n- 我嘴硬。', cardName: '鱼', relation: 'parent', address: '老爹' });
+  B.createBrain({ replaceCard: true, id: 'r11', dataDir: tmp, roleDir: roles, cardText: '你是鱼。\n- 我嘴硬。', cardName: '鱼', relation: 'parent', address: '老爹' });
   for (let i = 0; i < 12; i += 1) B.observe('r11', { who: '老爹', text: `第${i}次` });
   B.settleBrain('r11', now + 2 * D);
   B.markAbsent('r11', { since: now });
@@ -771,7 +771,7 @@ console.log('\n── 恩情：谁对我好，是我自己算的 ──');
 
 t('照顾和闲聊涨得不一样，主人不参与计算', () => {
   mk('r12');
-  B.createBrain({ id: 'r12', dataDir: tmp, roleDir: roles, cardText: '你是鱼。\n性格：嘴硬=0.9 心软=0.4\n- 我嘴硬。', cardName: '鱼', relation: 'parent', address: '主人' });
+  B.createBrain({ replaceCard: true, id: 'r12', dataDir: tmp, roleDir: roles, cardText: '你是鱼。\n性格：嘴硬=0.9 心软=0.4\n- 我嘴硬。', cardName: '鱼', relation: 'parent', address: '主人' });
   for (let i = 0; i < 5; i += 1) B.observe('r12', { who: '阿姨', text: '给你充电', care: true });
   B.observe('r12', { who: '小王', text: '在吗' });
   B.observe('r12', { who: '主人', text: '我回来了', care: true });
@@ -784,8 +784,8 @@ t('照顾和闲聊涨得不一样，主人不参与计算', () => {
 
 t('嘴硬的鱼涨得慢，心软的涨得快', () => {
   mk('r13'); mk('r14');
-  B.createBrain({ id: 'r13', dataDir: tmp, roleDir: roles, cardText: '你是鱼。\n性格：嘴硬=0.95 心软=0.2\n- 我嘴硬。', cardName: 'A', relation: 'parent', address: '主人' });
-  B.createBrain({ id: 'r14', dataDir: tmp, roleDir: roles, cardText: '你是鱼。\n性格：嘴硬=0.2 心软=0.95 敏感=0.8\n- 我心软。', cardName: 'B', relation: 'parent', address: '主人' });
+  B.createBrain({ replaceCard: true, id: 'r13', dataDir: tmp, roleDir: roles, cardText: '你是鱼。\n性格：嘴硬=0.95 心软=0.2\n- 我嘴硬。', cardName: 'A', relation: 'parent', address: '主人' });
+  B.createBrain({ replaceCard: true, id: 'r14', dataDir: tmp, roleDir: roles, cardText: '你是鱼。\n性格：嘴硬=0.2 心软=0.95 敏感=0.8\n- 我心软。', cardName: 'B', relation: 'parent', address: '主人' });
   for (let i = 0; i < 3; i += 1) {
     B.observe('r13', { who: '阿姨', text: '给你充电', care: true });
     B.observe('r14', { who: '阿姨', text: '给你充电', care: true });
@@ -798,7 +798,7 @@ t('嘴硬的鱼涨得慢，心软的涨得快', () => {
 t('他对她的好会出现在唤醒段，但主人永远排最前', () => {
   mk('r15');
   const now = Date.now();
-  B.createBrain({ id: 'r15', dataDir: tmp, roleDir: roles, cardText: '你是鱼。\n性格：心软=0.9 嘴硬=0.2\n- 我心软。', cardName: '鱼', relation: 'parent', address: '主人' });
+  B.createBrain({ replaceCard: true, id: 'r15', dataDir: tmp, roleDir: roles, cardText: '你是鱼。\n性格：心软=0.9 嘴硬=0.2\n- 我心软。', cardName: '鱼', relation: 'parent', address: '主人' });
   for (let i = 0; i < 12; i += 1) B.observe('r15', { who: '阿姨', text: '给你充电', care: true });
   B.markAbsent('r15', { since: now, note: '主人不在了' });
   const line = B.wakeLine('r15', { who: '阿姨' });
@@ -873,7 +873,7 @@ console.log('\n── 缺位开给恩情够深的人（不只是主人）──'
 
 t('照顾很多次的人走了 → 才能标"不在了"', () => {
   mk('r22');
-  B.createBrain({ id: 'r22', dataDir: tmp, roleDir: roles, cardText: '你是鱼。\n性格：心软=0.9 嘴硬=0.2\n- 我心软。', cardName: '鱼', relation: 'parent', address: '主人' });
+  B.createBrain({ replaceCard: true, id: 'r22', dataDir: tmp, roleDir: roles, cardText: '你是鱼。\n性格：心软=0.9 嘴硬=0.2\n- 我心软。', cardName: '鱼', relation: 'parent', address: '主人' });
   for (let i = 0; i < 20; i += 1) B.observe('r22', { who: '奶奶', text: '给你擦灰', care: true });
   const r = B.markAbsentFor('r22', '奶奶', { note: '不在了' });
   if (!r.ok) throw new Error(r.reason);
@@ -892,7 +892,7 @@ t('只碰过一次的路人，不配"不在了"，只能是"没来"', () => {
 
 t('标错了能撤，伞变回"一直在的人"', () => {
   mk('r24');
-  B.createBrain({ id: 'r24', dataDir: tmp, roleDir: roles, cardText: '你是鱼。\n性格：心软=0.9\n- 我心软。', cardName: '鱼', relation: 'parent', address: '主人' });
+  B.createBrain({ replaceCard: true, id: 'r24', dataDir: tmp, roleDir: roles, cardText: '你是鱼。\n性格：心软=0.9\n- 我心软。', cardName: '鱼', relation: 'parent', address: '主人' });
   for (let i = 0; i < 20; i += 1) B.observe('r24', { who: '奶奶', text: '给你擦灰', care: true });
   B.markAbsentFor('r24', '奶奶', { note: '不在了' });
   B.clearAbsentFor('r24', '奶奶');
@@ -1067,3 +1067,4 @@ if (fails.length) {
   process.exit(1);
 }
 console.log(`✔ 宿主验收标准全过（${pass}/${pass}）`);
+

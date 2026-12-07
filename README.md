@@ -59,6 +59,36 @@ roles/ 里没有 .md → 自动写入 roles/小鲸鱼.md
 
 `POST /init` 空卡、DSH `feiyu_init` 不传 `cardText` 也会用默认卡。
 
+### 老鱼升级：已有脑不会被默认卡覆盖
+
+```
+已有 brain.json
+→ 加载她自己的 cardText / roleCard
+→ 不生成默认卡
+→ 不覆盖人格
+→ 不清记忆
+```
+
+换人格卡：
+
+```
+POST /role            HTTP 宿主
+importRoleCard()      库宿主
+```
+
+导入记忆：
+
+```
+POST /migrate         经历（先 dryRun）
+importEpisodes()      经历
+importDiary()         日记
+importVocab()         情绪词表
+```
+
+完整搬家要复制整个 `brains/<id>/`，不只是 `brain.json`；`snapshot` 不包含 `years/`、`thinking.json`、`diary/`。
+
+完整说明：[docs/OLD-FISH-MIGRATION.md](docs/OLD-FISH-MIGRATION.md)。
+
 ---
 
 ## 两种用法
@@ -78,6 +108,10 @@ DSH 插件现在会自动接：用户消息进 inbox 时 `observe`，每一步�
 > 各宿主怎么接？[docs/HOSTS.md](docs/HOSTS.md)：DSH / AstrBot / MaiBot / OneBot / 通用 HTTP。
 > 鱼怎么知道时间和节日？[docs/CALENDAR.md](docs/CALENDAR.md)。
 > 自循环和桥接学习队列？[docs/AUTO-LOOP.md](docs/AUTO-LOOP.md)。
+> 市面记忆系统拆解 + 鱼脑对照？[docs/MEMORY-LANDSCAPE.md](docs/MEMORY-LANDSCAPE.md)。
+> 老鱼怎么保住人格和记忆？[docs/OLD-FISH-MIGRATION.md](docs/OLD-FISH-MIGRATION.md)。
+> memU 的旧记忆怎么带时间/来源/权重迁进来？[docs/MEMU-IMPORT.md](docs/MEMU-IMPORT.md)。
+> 手机端怎么连？[docs/MOBILE.md](docs/MOBILE.md)：`npx feiyu serve --lan`。
 
 ## 三件要知道的事
 

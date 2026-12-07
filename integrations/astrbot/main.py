@@ -22,7 +22,7 @@ from astrbot.api.star import Context, Star, register
     "astrbot_plugin_feiyu_brain",
     "fangqiuci",
     "大肥鱼大脑：人格/记忆/思维层，独立于模型",
-    "3.1.4",
+    "3.1.5",
     "https://github.com/fangqiuci/feiyu-brain",
 )
 class FeiyuBrain(Star):

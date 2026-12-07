@@ -450,6 +450,45 @@ blend：各一半
 
 默认 `brain`。文本情绪不猜；宿主不传 valence/kind，情绪就只知道“有事发生”。
 
+### 4.9 别人教情绪词：必须主人确认
+
+词不是预装的。别人也可以说“这叫委屈”，但不能直接写进她的词表：
+
+```
+阿肥：这叫委屈
+→ feiyu_emotion propose
+→ 只挂 pending，不写 vocab
+→ 下次唤醒问主人：
+   【想问】阿肥说「委屈」：被冤枉。要按这个记住吗？
+→ 主人：“可以/记住/好”
+   → 两个来源：阿肥 + 主人确认
+   → 才写入 vocab
+→ 主人：“不/不用/算了”
+   → 丢弃
+```
+
+规则：
+
+```
+非主人提出 → pending
+主人确认 → emotion.learn(sources: [提出者, 主人])
+主人拒绝 → 删除 pending
+主人自己提出 → 直接学（owner + owner-confirmed）
+同一个 pending 只问一次
+```
+
+接口：
+
+```
+feiyu_emotion action=propose word=委屈 cause=被冤枉 who=阿肥
+feiyu_emotion action=proposal
+feiyu_emotion action=confirm who=老爹
+feiyu_emotion action=reject who=老爹
+POST /emotion
+```
+
+这条不靠语义猜。宿主/模型明确调用 `propose` 才会挂 pending。
+
 ---
 
 ## 5. 人设卡：怎么写、怎么读、怎么漂

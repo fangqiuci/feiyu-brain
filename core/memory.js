@@ -782,6 +782,14 @@ export function retrieve(cue, memory, { budget = RETRIEVE_BUDGET_CHARS, now = Da
     .slice(0, 3);
   for (const e of recent) push(`${e.what}${e.feel ? `（${e.feel}）` : ''}`, 'recent', e.id);
 
+  // ⑤ 权重：迁移时带了 importance/weight 的旧事，不该因为「不是最近」就永远沉底
+  const heavy = memory.episodes
+    .filter((e) => e.important === true || Number(e.weight) >= 0.75)
+    .slice()
+    .sort((a, b) => Number(b.weight ?? 0) - Number(a.weight ?? 0))
+    .slice(0, 2);
+  for (const e of heavy) push(`${e.what}${e.feel ? `（${e.feel}）` : ''}`, 'weight', e.id);
+
   return { items: out, chars: used, text: out.map((x) => x.text).join('\n') };
 }
 

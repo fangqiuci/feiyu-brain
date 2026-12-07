@@ -4,6 +4,15 @@
 
 ---
 
+## 3.1.5（2026-12-07）
+
+- 新用户默认卡边界：`roles/README.md` 不再被当成角色卡；没有可用卡时仍生成 `小鲸鱼.md`。
+- 情绪词提案：别人教“这叫委屈”只挂 pending，唤醒里问主人；主人确认后才写入词表（两个来源），拒绝则丢弃；主人自己提出直接学。
+- 老鱼保护：已有 `brain.json` 时，`createBrain` 传新卡不再重新出生；`POST /init` 带卡不覆盖；新增 `POST /role` 只换人格、不动记忆；新增 `hasBrain`。
+- memU 记忆迁移：新增 `scripts/import-memu.mjs`，支持 memU SQLite / JSON，保留原始时间、来源 id、track、分数/权重、说话人（源里有才保留），按 sourceKey 去重，默认 dry-run；`importEpisodes` 保存 `weight` / `important` / `sourceKey` / `memu`，高权重旧事进入检索的 `weight` 通道。
+- 手机端：`npx feiyu serve --lan` 绑 `0.0.0.0`、自动生成 token、打印局域网 URL；手机同源 Origin 放行，面板/星图补窄屏 CSS；API 支持 `x-feiyu-token`，面板支持 `?token=`；`POST /migrate` 可直接接收 memU JSON 或本地 `memuDb`。
+- 3.1.4 的默认卡、冷启动、prompt 噪音、跨平台、lint、思维回退、auto-loop / learn-queue 保持不变。
+
 ## 3.1.4（2026-12-07）
 
 **新用户默认卡 + 2026-12-06 实测问题修复。**

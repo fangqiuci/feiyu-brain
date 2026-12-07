@@ -12,6 +12,8 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import crypto from 'node:crypto';
 
 import * as brain from './index.js';
 import { brainsDir } from './store.js';
@@ -439,14 +441,25 @@ async function run() {
         return i >= 0 ? args[i + 1] : undefined;
       };
       const port = Number(flag('--port') ?? 7788);
-      const token = flag('--token') ?? process.env.FEIYU_TOKEN ?? '';
-      const host = flag('--host') ?? '127.0.0.1';
+      const lan = args.includes('--lan');
+      const host = flag('--host') ?? (lan ? '0.0.0.0' : '127.0.0.1');
+      let token = flag('--token') ?? process.env.FEIYU_TOKEN ?? '';
+      // 局域网必须带 token；没给就生成一个，避免手机一开就把裸脑暴露在 LAN
+      if (lan && !token) token = crypto.randomBytes(12).toString('hex');
       const s = await serve(brain, { port, host, token, id: ID });
       line(`边车起来了：${s.url}`);
+      if (lan) {
+        const ips = Object.values(os.networkInterfaces()).flat()
+          .filter((x) => x && x.family === 'IPv4' && !x.internal)
+          .map((x) => x.address);
+        const q = token ? `/?token=${encodeURIComponent(token)}` : '/';
+        for (const ip of ips) line(`  手机访问：http://${ip}:${s.port}${q}`);
+        line('  手机 API 用 x-feiyu-token 头；URL 里的 token 只给浏览器面板用。');
+      }
       line(`鱼：${ID}　 token：${token ? '已设（要求 x-feiyu-token 头）' : '没设（只允许本机）'}`);
       line('');
       line('Python 这么接：');
-      line(`  requests.post('${s.url}/wake', json={'id':'${ID}','sender':who,'text':msg})`);
+      line(`  requests.post('${s.url}/wake', json={'id':'${ID}','sender':who,'text':msg}, headers={'x-feiyu-token':'${token}'})`);
       line('');
       const { ROUTE_LIST } = await import('./lib/serve.mjs');
       line(`接口（${ROUTE_LIST.length} 条）：`);
