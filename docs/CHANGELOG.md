@@ -4,6 +4,14 @@
 
 ---
 
+## 3.1.8（2026-12-07）
+
+- 修复旧鱼情绪词迁移：年档分片后 `memory.episodes` 为空时，按 `recent` / `shards.count` / observations 判断老鱼；当前 default 已补 10 个基础词并落盘。
+- 新增 `scripts/clean-noise.mjs`：历史 prompt 噪音 dry-run / apply，自动备份年档。
+- 新增 `scripts/eval-memory.mjs`：按 cases 检查唤醒召回。
+- 新增 `scripts/audit-personality.mjs`：bornTraits vs 当前特质漂移审计。
+- 新增 `docs/TOKEN-AUDIT.md`：鱼脑固定注入实测、token 热点与降耗开关。
+
 ## 3.1.7（2026-12-07）
 
 - 新增 OpenAI 兼容层 `npx feiyu proxy`：Coopanion / pet 把 base_url 指过来，鱼脑负责 observe、wakeParts 注入、转发上游、回复回写；支持 JSON 与 SSE。

@@ -117,6 +117,7 @@ DSH 插件现在会自动接：用户消息进 inbox 时 `observe`，每一步�
 > 手机端怎么连？[docs/MOBILE.md](docs/MOBILE.md)：`npx feiyu serve --lan`。
 > QQ 私聊/群聊怎么共享记忆？[docs/QQ-SHARED-MEMORY.md](docs/QQ-SHARED-MEMORY.md)。
 > Coopanion / pet 怎么接？[docs/COOPANION-PET.md](docs/COOPANION-PET.md)：`npx feiyu proxy`。
+> Token 都花在哪？[docs/TOKEN-AUDIT.md](docs/TOKEN-AUDIT.md)。
 
 ## 三件要知道的事
 

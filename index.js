@@ -989,7 +989,7 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
  *   remember = true   写进记忆（默认）
  */
 const PROMPT_NOISE_RE = /^\s*【(当前时间|当前角色|会话令牌|脑内状态|当前状态|系统提示|角色卡)/;
-function looksLikePromptNoise(text = '') {
+export function looksLikePromptNoise(text = '') {
   const t = String(text ?? '').trim();
   return t.length >= 24 && PROMPT_NOISE_RE.test(t);
 }
@@ -3091,7 +3091,13 @@ function normalizeBrain(brain) {
   // 老鱼迁移：已经活了一段时间、却一个情绪词都没有——不是“阶段一”，是旧档缺词。
   // 新鱼仍然从“说不清”开始学；这里只补 old fish，且只补一次。
   try {
-    const oldFish = (brain.memory.episodes?.length ?? 0) >= 50 || Number(brain.meta.observations ?? 0) >= 100;
+    const shardCount = Object.values(brain.memory.shards ?? {}).reduce((n, s) => n + (Number(s?.count) || 0), 0);
+    const recentCount = Array.isArray(brain.memory.recent) ? brain.memory.recent.length : 0;
+    // 年档分片后 memory.episodes 可能为空；不能只看 episodes，否则老鱼永远不迁移。
+    const oldFish = (brain.memory.episodes?.length ?? 0) >= 50
+      || recentCount >= 50
+      || shardCount >= 50
+      || Number(brain.meta.observations ?? 0) >= 100;
     if (oldFish && !Object.keys(brain.vocab).length && !brain.meta.vocabMigrated) {
       for (const w of ['委屈', '生气', '高兴', '失落', '烦', '慌', '得意', '无聊', '累', '暖']) {
         const p = emotion.PROTOTYPES[w];
@@ -3103,6 +3109,7 @@ function normalizeBrain(brain) {
       }
       brain.meta.vocabMigrated = 'seed-20261207';
       brain.meta.vocabMigrationAt = Date.now();
+      try { scheduleSave(brain); } catch { /* 归档时再落 */ }
     }
   } catch { /* 迁移失败不挡读档 */ }
   return brain;
