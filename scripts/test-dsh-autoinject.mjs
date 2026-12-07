@@ -25,19 +25,26 @@ brain.createBrain({ id: 'auto', dataDir: tmp, cardText: '你是阿鱼。\n- 我�
 
 const handlers = {};
 const sections = [];
+const contexts = [];
 const ctx = {
   on(name, fn) { (handlers[name] ??= []).push(fn); },
-  systemPrompt: { section(s) { sections.push(s); } },
+  systemPrompt: {
+    section(s) { sections.push(s); },
+    context(c) { contexts.push(c); },
+  },
 };
 apply(ctx, { brainId: 'auto', dataDir: tmp, autoInject: true, autoObserve: true });
 
 const agent = { id: 'agent-1' };
 
-t('注册 system section', () => ok(sections.length === 1 && sections[0].name === 'feiyu-brain:state'));
+t('注册 runtime context（尾部），不注册 system section', () => {
+  ok(contexts.length === 1 && contexts[0].name === 'feiyu-brain:state');
+  ok(sections.length === 0, '不该再注册 system section');
+});
 t('注册 inbox listener', () => ok((handlers['agent/inbox/inserted'] ?? []).length === 1));
 
 const msg = (id, text) => ({ id, role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' } });
-const section = () => sections[0].text({ agent });
+const section = () => contexts[0].text({ agent });
 const insert = (m) => handlers['agent/inbox/inserted'][0]({ agent, message: m });
 
 insert(msg('m1', '今天被领导骂了'));

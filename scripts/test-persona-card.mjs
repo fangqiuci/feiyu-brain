@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { runAutoTick } from '../lib/auto-loop.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'feiyu-card-'));
 const roles = path.join(tmp, 'roles');
@@ -14,6 +15,10 @@ plugin.apply({
   logger: { info() {}, warn() {}, error() {} },
 }, { brainId: 'new', dataDir: tmp, roleDir: roles, mode: 'kernel' });
 const by = Object.fromEntries(tools.map((t) => [t.name, t]));
+
+// 自动循环不能在没脑时 ensureBrain，否则用户还没 init 就被默认卡占住。
+runAutoTick(plugin, { id: 'new', dataDir: tmp });
+if (plugin.hasBrain('new')) throw new Error('没脑时自动循环不该出生默认卡');
 
 const st = await by.feiyu_status.execute({ id: 'new' });
 if (st.ok !== false || !/角色卡|人设/.test(st.text)) throw new Error('没卡时 status 不友好：' + JSON.stringify(st).slice(0, 160));

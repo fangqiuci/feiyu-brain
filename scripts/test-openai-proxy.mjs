@@ -37,6 +37,7 @@ B.configure({ dataDir: tmp, roleDir: path.join(tmp, 'roles') });
 B.createBrain({ id: 'p1', dataDir: tmp, roleDir: path.join(tmp, 'roles'), cardText: '你是阿鱼。\n- 我嘴硬。\n- 我念旧。', cardName: '阿鱼', address: '老爹' });
 
 let seenSystem = '';
+let seenReasoning = '';
 let streamMode = false;
 const upstream = http.createServer((req, res) => {
   let raw = '';
@@ -44,14 +45,16 @@ const upstream = http.createServer((req, res) => {
   req.on('end', () => {
     const body = JSON.parse(raw || '{}');
     seenSystem = body.messages?.find((m) => m.role === 'system')?.content || '';
+    const assistant = [...(body.messages || [])].reverse().find((m) => m.role === 'assistant');
+    if (assistant) seenReasoning = String(assistant.reasoning_content || '');
     if (streamMode) {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
-      res.write('data: {"choices":[{"delta":{"content":"你"}}]}\n\n');
+      res.write('data: {"choices":[{"delta":{"reasoning_content":"内部","content":"你"}}]}\n\n');
       res.write('data: {"choices":[{"delta":{"content":"好"}}]}\n\n');
       res.end('data: [DONE]\n\n');
     } else {
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: '你好呀' } }] }));
+      res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: '你好呀', reasoning_content: '我想了一下' } }] }));
     }
   });
 });
@@ -74,6 +77,17 @@ await t('鉴权 + 非流式 + 注入 + 回写脑', async () => {
   const b = B.ensureBrain('p1');
   ok(b.memory.episodes.some((e) => e.what.includes('今天有点累')), '用户话没记进脑');
   ok(b.memory.episodes.some((e) => e.what.includes('你好呀')), '回复没记进脑');
+
+  // 第二次：宿主持久化时只留正文，reasoning_content 被丢掉；代理要按正文回放。
+  const r2 = await post(proxy.port, {
+    messages: [
+      { role: 'user', content: '今天有点累' },
+      { role: 'assistant', content: '你好呀' },
+      { role: 'user', content: '继续' },
+    ],
+  }, { authorization: 'Bearer local-token' });
+  eq(r2.status, 200);
+  eq(seenReasoning, '我想了一下', 'reasoning_content 没回放');
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 

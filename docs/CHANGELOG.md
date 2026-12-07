@@ -4,6 +4,19 @@
 
 ---
 
+## 3.1.9（2026-12-07）
+
+- **降 token：DSH 自动注入从 system 段挪到历史尾部。**
+  - 以前每轮用 `ctx.systemPrompt.section()` 注入脑内状态，状态一变，system 前缀从第一个字开始失效，后面十几万上下文全部重付。
+  - 现在优先用 `ctx.systemPrompt.context()`，DSH 会把它作为 user-role runtime context 放到历史尾部；system 前缀保持稳定。
+  - 老宿主没有 `context` API 时自动回退 `section`，不破坏兼容。
+  - 测试：`scripts/test-dsh-autoinject.mjs` 改为检查 runtime context 注册；DSH 插件形态 32/32。
+- DSH profile 同步调参：`compaction-basic.thresholdRatio` 0.25 → 0.6，`retainRatio` 0.06 → 0.1；`spill-policy.maxInlineTokens` 降到 8000；`tool-result-pruner` 收紧到 8000/4000/1200。
+- 修复 prompt 噪音漏判：`好，你已经了解了 / 现在再看我给你的问题截图 / 你把修复这块` 这类 DSH 包装文本不再当经历；同时清理历史年档里的噪音与 `importantSample` 残留。
+- 新用户保护：启动诊断、自动循环、status、auto-inject、inbox observe 以及所有非 init 工具在“还没有脑”时不再 `ensureBrain` 出生默认卡；只有 `feiyu_init` 能创建。
+- 能力表按 brainId 切表：`feiyu_capability add/preset/remove/list` 不再写到 default，`feiyu_plan` 能查到。
+- 说明：profile 调参不属于 npm 包内容，需要按机器单独应用；本机已写入 `C:\Users\Admin\.dsh\profiles\desktop\cordis.patch.yml`。
+
 ## 3.1.8（2026-12-07）
 
 - 修复旧鱼情绪词迁移：年档分片后 `memory.episodes` 为空时，按 `recent` / `shards.count` / observations 判断老鱼；当前 default 已补 10 个基础词并落盘。

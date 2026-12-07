@@ -14,7 +14,8 @@
       config:
         brainId: default
 
-        # DSH 自动接脑：用户消息进 inbox 时 observe，每一步用 wakeLine 动态注入 system prompt。
+        # DSH 自动接脑：用户消息进 inbox 时 observe，每一步用 runtime context 注入历史尾部。
+        # 不走 system section，避免脑内状态变化把 system 前缀缓存整个打断。
         # 不需要模型自己记得调 feiyu_wake；设为 false 可退回纯工具模式。
         autoInject: true
         autoObserve: true

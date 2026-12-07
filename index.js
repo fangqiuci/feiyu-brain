@@ -635,7 +635,7 @@ function calendarWakeLines(brain, cue = '', now = nowMs()) {
 
 export const WAKE_SECTIONS = ['persona', 'self', 'elsewhere', 'desire', 'thought', 'hunger', 'voice', 'thinking', 'time', 'today', 'ask', 'emotionAsk', 'wants', 'expect', 'threads', 'relation', 'bond', 'concept', 'flow', 'body', 'mood', 'recent', 'memory', 'exchange', 'search', 'stuck'];
 /** 预算不够时的砍法：越靠后越先砍。thinking 紧跟身份，且不参与预算裁剪。 */
-const WAKE_PRIORITY = ['persona', 'self', 'elsewhere', 'thinking', 'time', 'today', 'ask', 'emotionAsk', 'desire', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'concept', 'bond', 'mood', 'recent', 'flow', 'memory', 'exchange', 'body', 'search', 'stuck'];
+const WAKE_PRIORITY = ['persona', 'self', 'elsewhere', 'thinking', 'time', 'today', 'ask', 'emotionAsk', 'desire', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'concept', 'bond', 'memory', 'mood', 'recent', 'flow', 'exchange', 'body', 'search', 'stuck'];
 
 /**
  * 把唤醒拆成两块：身份（人设卡+此刻）和判断（思维层）。
@@ -988,10 +988,10 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
  *                     免得两套各说各话、token 翻倍
  *   remember = true   写进记忆（默认）
  */
-const PROMPT_NOISE_RE = /^\s*【(当前时间|当前角色|会话令牌|脑内状态|当前状态|系统提示|角色卡)/;
+const PROMPT_NOISE_RE = /^\s*(?:【(当前时间|当前角色|会话令牌|脑内状态|当前状态|系统提示|角色卡)|好，你已经了解了|现在再看我给你的问题截图|你把修复这块)/;
 export function looksLikePromptNoise(text = '') {
   const t = String(text ?? '').trim();
-  return t.length >= 24 && PROMPT_NOISE_RE.test(t);
+  return PROMPT_NOISE_RE.test(t);
 }
 
 export function observe(id = DEFAULT_ID, event = {}, opts = {}) {

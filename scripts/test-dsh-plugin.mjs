@@ -62,6 +62,17 @@ t('仍然 re-export 了库 API（两种用法共用一个包）', () => {
 
 mod.apply(ctx, { brainId: 'dsh', dataDir: tmp, roleDir: roles, mode: 'full' });
 
+// 3.1.9 起：除 init/status/capability/lint 外，所有工具都要求已有脑。
+// 先让测试鱼出生，再测工具行为；空脑路径由 test-persona-card 单独覆盖。
+const initTool = tools.find((x) => x.name === 'feiyu_init');
+const initRes = await initTool.execute({
+  id: 'dsh',
+  cardText: '你是测试鱼，一条嘴硬但心软的鲸鱼。\n- 说话短，不客服腔。\n- 被怼会顶回去。',
+  cardName: '测试鱼',
+  address: '老爹',
+});
+if (!initRes.ok) throw new Error('测试前置 init 失败：' + JSON.stringify(initRes).slice(0, 160));
+
 t('注册了 23 个工具（full 模式）', () => {
   if (tools.length !== 23) throw new Error(`实际 ${tools.length} 个：${tools.map((x) => x.name).join(',')}`);
 });
@@ -161,9 +172,10 @@ await ta('没有角色卡时给的是人话，不是堆栈', async () => {
   const line = raw.trim().split('\n').filter(Boolean).pop() ?? '{}';
   const out = JSON.parse(line);
   if (out.ok === 'THROW') throw new Error('抛异常了：' + out.text);
-  // 3.1.4：没有 roles/*.md 时不再报错，自动生成默认卡
-  if (out.ok !== true) throw new Error('新下载没有默认卡：' + JSON.stringify(out).slice(0, 160));
-  if (!/小鲸鱼|roleCard|默认/.test(out.text)) throw new Error(`没有说明默认卡：${out.text}`);
+  // status 是只读的：没有角色卡时给引导，不替用户出生默认卡。
+  // 默认卡只由 feiyu_init（不传 cardText）或 ensureBrain 显式路径生成。
+  if (out.ok !== false) throw new Error('status 不该替用户出生：' + JSON.stringify(out).slice(0, 160));
+  if (!/角色卡|人设/.test(out.text)) throw new Error(`没有给角色卡引导：${out.text}`);
 });
 
 await ta('feiyu_feel 能产出感受（词表空时是"说不清"）', async () => {
@@ -215,6 +227,7 @@ await ta('不给 app → 不会多出一只开 App 的手', async () => {
   if (picked.length !== 4) throw new Error(`注册了 ${picked.length} 个`);
   if (picked.some((x) => x.name === 'feiyu_app')) throw new Error('居然还在');
 });
+console.log('');
 
 await ta('feiyu_wake 支持只点 mood', async () => {
   const r = await byName.feiyu_wake.execute({ sender: 'A', sections: 'mood' });
@@ -231,11 +244,6 @@ await ta('feiyu_observe 传 evolve:false 不动权重', async () => {
 });
 
 console.log('');
-try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
-if (fails.length) {
-  console.log(`✘ ${fails.length} 项失败`);
-  process.exit(1);
-}
 t('ALL_TOOLS 和 doctor 白名单对得上（不然注册了也会被挡）', () => {
   const all = mod.ALL_TOOLS ?? [];
   const doc = fs.readFileSync(new URL('../lib/doctor.mjs', import.meta.url), 'utf8');
@@ -334,11 +342,6 @@ await ta('feiyu_learn 能教概念（不只草稿/终稿）', async () => {
   if (r.status !== 'concept' || !r.ok) throw new Error('没记住概念：' + JSON.stringify(r).slice(0, 100));
 });
 
-if (fails.length) {
-  console.log(`\n✘ ${fails.length} 项失败：`);
-  for (const f of fails) console.log('  · ' + f);
-  process.exit(1);
-}
 await ta('情绪词能从工具学 / 归纳 / 内部心情', async () => {
   const w = await byName.feiyu_emotion.execute({ id: 'dsh', action: 'learn', word: '委屈', sources: ['user:a', 'group:b'], pad: [-0.7, 0.3, -0.6], cause: '被误会' });
   if (!w.ok || !w.learned) throw new Error('没学会：' + JSON.stringify(w).slice(0, 100));
@@ -362,4 +365,10 @@ await ta('没人设卡也能在对话里出生', async () => {
   if (!st.ok || !/阿鱼/.test(st.text)) throw new Error('出生后状态不对：' + JSON.stringify(st).slice(0, 120));
 });
 
+try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
+if (fails.length) {
+  console.log(`\n✘ ${fails.length} 项失败：`);
+  for (const f of fails) console.log('  · ' + f);
+  process.exit(1);
+}
 console.log(`✔ DSH 插件形态可用（${pass}/${pass}）`);

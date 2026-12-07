@@ -767,6 +767,24 @@ export function retrieve(cue, memory, { budget = RETRIEVE_BUDGET_CHARS, now = Da
     }
   }
 
+  // ②b 关键词命中经历：不能只查 facts/taste，最近说过的事也要能被 cue 直接捞回来。
+  // 只取最多 2 条，按命中词数和时间排序；预算仍由 push 控制。
+  if (words.length) {
+    const related = memory.episodes
+      .map((e) => {
+        const what = String(e.what ?? '');
+        let score = 0;
+        for (const w of words) if (w && w.length >= 2 && what.includes(w)) score += 1;
+        return { e, score };
+      })
+      .filter((x) => x.score > 0)
+      .sort((a, b) => (b.score - a.score) || (Number(b.e.at) || 0) - (Number(a.e.at) || 0))
+      .slice(0, 2);
+    for (const { e } of related) {
+      push(`（相关）${e.what}${e.feel ? `（${e.feel}）` : ''}`, 'episode-keyword', e.id);
+    }
+  }
+
   // ③ 情绪：同情绪的旧事
   if (mood) {
     const same = memory.episodes.filter((e) => e.mood === mood).slice(-2);

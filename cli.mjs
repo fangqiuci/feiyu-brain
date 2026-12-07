@@ -26,7 +26,16 @@ const ID = process.env.FEIYU_ID || 'default';
 
 const line = (s = '') => console.log(s);
 
+function requireBrainOrGuide() {
+  if (brain.hasBrain(ID)) return true;
+  firstRunGuide();
+  return false;
+}
+
 function printStatus() {
+  // 新用户装完第一件事通常就是 npx feiyu status；
+  // 不能为了打印状态先 ensureBrain 生出默认卡，否则自定义 init 会被挡。
+  if (!requireBrainOrGuide()) return;
   const s = brain.snapshot(ID);
   line(`鱼：${s.id}   人设卡：${s.roleCard}   出生：${new Date(s.born).toLocaleString('zh-CN')}`);
   line(`自知：${s.styleName}  (aware ${s.style.aware} / denial ${s.style.denial} / fixed ${s.style.fixed} / naive ${s.style.naive})`);
@@ -71,7 +80,7 @@ function firstRunGuide() {
   line(`  ② 指名      ${path.join(brain.dataDir(), 'current-role.json')}`);
   line('     内容：{"role":"<名字>"}');
   line('');
-  line('  两样齐了再跑：npx feiyu status');
+  line('  两样齐了再跑：npx feiyu init   （初始化后 status 才有东西可看）');
   line('');
   line('不想写卡、只想先看效果：');
   line("  node -e \"import('feiyu-brain').then(m=>{const f=m.createBrain({cardText:'你是鱼。\\n- 我嘴硬。',cardName:'鱼'});console.log(f.wake({sender:'A',text:'在吗'}).text)})\"");
@@ -131,11 +140,20 @@ async function run() {
       return;
     }
 
+    case 'init': {
+      // CLI 的唯一出生入口：没有卡时用默认卡，有卡时用 roles/current-role。
+      const b = brain.ensureBrain(ID);
+      line(`出生了：${b.id}（人设卡 ${b.roleCard}）`);
+      printStatus();
+      return;
+    }
+
     case 'status':
       printStatus();
       return;
 
     case 'brief': {
+      if (!requireBrainOrGuide()) return;
       const text = brain.getBrief(ID);
       line(text);
       line();
@@ -144,6 +162,7 @@ async function run() {
     }
 
     case 'observe': {
+      if (!requireBrainOrGuide()) return;
       const who = args[0] || '';
       const text = args.slice(1).join(' ') || '';
       if (!text) {
@@ -171,6 +190,7 @@ async function run() {
     }
 
     case 'settle': {
+      if (!requireBrainOrGuide()) return;
       brain.settleBrain(ID);
       line('结算完成。');
       printStatus();
@@ -201,6 +221,7 @@ async function run() {
     }
 
     case 'snapshot': {
+      if (!requireBrainOrGuide()) return;
       const r = brain.snapshotBrain(ID, args[0]);
       line(`已存档：${r.name}`);
       line(r.file);
@@ -357,6 +378,7 @@ async function run() {
     }
 
     case 'verify': {
+      if (!requireBrainOrGuide()) return;
       const r = brain.verifyMemory(ID);
       line(`经历 ${r.episodes} 条（亲历 ${r.live} / 搬来 ${r.imported}）　卡片 ${r.cards}　认识 ${r.people} 个人`);
       line(`体检：${r.check.verdict}`);
@@ -586,6 +608,7 @@ async function run() {
     }
 
     case 'body': {
+      if (!requireBrainOrGuide()) return;
       const kind = args[0];
       const s = brain.snapshot(ID);
       if (!kind) {
@@ -615,7 +638,7 @@ async function run() {
     }
 
     default:
-      line('用法：npx feiyu [status|brief|observe|settle|audit|spread|body|rebirth|snapshot|restore|snapshots|lint|import|migrate|verify|diary|doctor|serve|vocab|say|mouth|trait|providers|ask]');
+      line('用法：npx feiyu [init|status|brief|observe|settle|audit|spread|body|rebirth|snapshot|restore|snapshots|lint|import|migrate|verify|diary|doctor|serve|vocab|say|mouth|trait|providers|ask]');
       process.exitCode = 1;
   }
 }
