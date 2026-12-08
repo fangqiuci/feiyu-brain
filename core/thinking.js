@@ -62,6 +62,48 @@ export function sim(a, b) {
   return inter / (A.size + B.size - inter);
 }
 
+/**
+ * 把 scope 里的 bigram 还原成尽量完整的短语。
+ * scope 仍然用 bigram 做检索；但展示/规则不能直接把「程太」当情境词。
+ * 例：["流程","程太","太绕"] → "流程太绕"
+ */
+export function scopePhrase(keys = []) {
+  const list = [...new Set((Array.isArray(keys) ? keys : [])
+    .map((k) => String(k ?? '').trim())
+    .filter(Boolean))];
+  if (!list.length) return '';
+  let best = '';
+  for (const seed of list) {
+    let cur = seed;
+    const used = new Set([seed]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const k of list) {
+        if (used.has(k)) continue;
+        if (cur.endsWith(k[0])) {
+          cur += k.slice(1);
+          used.add(k);
+          grew = true;
+        } else if (k.endsWith(cur[0])) {
+          cur = k.slice(0, -1) + cur;
+          used.add(k);
+          grew = true;
+        }
+      }
+    }
+    if (cur.length > best.length) best = cur;
+  }
+  return best || list.sort((a, b) => b.length - a.length || a.localeCompare(b))[0];
+}
+
+/** 旧观点里存的是「在『程太』…」这种半词规则；展示时修正，不改检索用的 scope。 */
+export function cleanScopeRule(rule, keys = []) {
+  const phrase = scopePhrase(keys);
+  if (!phrase) return rule;
+  return String(rule ?? '').replace(/^在「[^」]*」/, `在「${phrase}」`);
+}
+
 function sceneOf(text) {
   const s = String(text ?? '').trim();
   return { text: s.slice(0, 40), keys: [...bigrams(s)].slice(0, 8) };
@@ -360,7 +402,7 @@ export function consolidateOpinions(brain) {
       const uniq = [...c.ps.values()];
       if (uniq.length < 2 || !c.moves.length) continue;
       const specific = [...c.keys].filter((k) => k !== '_all');
-      const key = specific.sort((a, b) => b.length - a.length || a.localeCompare(b))[0] ?? '_all';
+      const key = scopePhrase(specific) || '_all';
       const id = `op_${c.axis}_${stableHash(c.moves.join('|'))}`;
       nextIds.add(id);
       const scope = key !== '_all'
@@ -438,7 +480,9 @@ export function retrieveThinking(brain, cue = '', k = 3) {
     .slice(0, Math.min(3, k));
   const picked = [...opinions.map((x) => x.o), ...principles.map((x) => x.p)];
   const seen = new Set();
-  const uniq = picked.filter((x) => { const key = String(x.rule ?? x.move ?? x.id ?? '').trim(); if (seen.has(key)) return false; seen.add(key); return true; });
+  const uniq = picked.map((x) => (x.axis && x.rule && !x.move
+    ? { ...x, rule: cleanScopeRule(x.rule, x.scope) }
+    : x)).filter((x) => { const key = String(x.rule ?? x.move ?? x.id ?? '').trim(); if (seen.has(key)) return false; seen.add(key); return true; });
   if (uniq.length) {
     const rest = retrieveExperiences(brain, cueText, Math.max(0, k - uniq.length));
     const out = [], seenOut = new Set();

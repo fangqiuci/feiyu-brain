@@ -65,6 +65,7 @@ import {
   consolidate,
   reviewDraft,
   evolveThinking,
+  scopePhrase,
 } from './core/thinking.js';
 import { heardPhrase, buildNodes, renderHtml, isDestroyedGlobal, markDestroyedGlobal, takeUseToken, peekUseTokens } from './lib/starmap.mjs';
 import { sidebarHtml } from './lib/panel.mjs';
@@ -320,6 +321,20 @@ function dominantStyle(style) {
   return Object.entries(style).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'naive';
 }
 
+/** 从卡正文里猜一个名字，至少别让 wake 里出现 "default" */
+export function guessCardName(text = '') {
+  const s = String(text ?? '').replace(/\r/g, '');
+  for (const line of s.split('\n')) {
+    const t = line.replace(/^[#>*\-\s]+/, '').trim();
+    if (!t) continue;
+    const m = t.match(/(?:你是|我是|她叫|名字叫|叫)\s*([^\s，。！？、,.!?：:；;]{1,16})/);
+    if (m) return m[1].replace(/[「」“”"'《》]/g, '').trim();
+    const first = t.split(/[，。！？、,.!?：:；;]/)[0].replace(/[「」“”"'《》]/g, '').trim();
+    if (first.length >= 2) return first.slice(0, 16);
+  }
+  return '';
+}
+
 /**
  * 出生：从一张角色卡长出来。
  * 同一张卡 → 同一条鱼（确定性）。
@@ -327,8 +342,9 @@ function dominantStyle(style) {
  * body 指定她第一具身体（phone / tablet / desktop）；不指定就按人设算出来。
  */
 export function birth({ id = DEFAULT_ID, relation = 'parent', address = '', cardText, cardName, body } = {}) {
+  const inlineName = String(cardName ?? '').trim() || (cardText ? guessCardName(cardText) : '') || id;
   const card = cardText
-    ? { name: cardName ?? id, text: cardText }
+    ? { name: inlineName, text: cardText }
     : (resolveRoleCard() ?? ensureDefaultRoleCard());
   if (!card?.text) {
     throw new Error(`找不到角色卡：请传 cardText，或把 ${roleDir()}/<角色>.md 放好`);
@@ -355,7 +371,7 @@ export function birth({ id = DEFAULT_ID, relation = 'parent', address = '', card
     born: nowMs(),
     roleCard: card.name,
     persona: {
-      seed: cardName ? `card:${card.name}` : `${roleDir()}/${card.name}.md`,
+      seed: cardText ? `card:${card.name}` : `${roleDir()}/${card.name}.md`,
       // 卡原文也存一份：用 cardText 出生的鱼没有卡文件，光存名字就永远 lint 不了
       cardText: card.text,
       traits,
@@ -635,7 +651,7 @@ function calendarWakeLines(brain, cue = '', now = nowMs()) {
 
 export const WAKE_SECTIONS = ['persona', 'self', 'elsewhere', 'desire', 'thought', 'hunger', 'voice', 'thinking', 'time', 'today', 'ask', 'emotionAsk', 'wants', 'expect', 'threads', 'relation', 'bond', 'concept', 'flow', 'body', 'mood', 'recent', 'memory', 'exchange', 'search', 'stuck'];
 /** 预算不够时的砍法：越靠后越先砍。thinking 紧跟身份，且不参与预算裁剪。 */
-const WAKE_PRIORITY = ['persona', 'self', 'elsewhere', 'thinking', 'time', 'today', 'ask', 'emotionAsk', 'desire', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'concept', 'bond', 'memory', 'mood', 'recent', 'flow', 'exchange', 'body', 'search', 'stuck'];
+const WAKE_PRIORITY = ['persona', 'self', 'elsewhere', 'thinking', 'time', 'today', 'ask', 'emotionAsk', 'desire', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'concept', 'bond', 'memory', 'recent', 'mood', 'flow', 'exchange', 'body', 'search', 'stuck'];
 
 /**
  * 把唤醒拆成两块：身份（人设卡+此刻）和判断（思维层）。
@@ -2214,8 +2230,8 @@ export function reframe(id = DEFAULT_ID, { units = [], direction = 'up', magnitu
  * 记忆、关系、身体、情绪词表全部保留——只换人格部分。
  */
 export function importRoleCard(id = DEFAULT_ID, cardText, { name = 'imported', source = 'manual' } = {}) {
-  if (!cardText || String(cardText).trim().length < 20) {
-    return { ok: false, reason: '卡太短了，至少 20 字' };
+  if (!cardText || String(cardText).trim().length < 4) {
+    return { ok: false, reason: '卡太短了，至少 4 字' };
   }
   const brain = ensureBrain(id);
   const prev = {
@@ -4172,16 +4188,28 @@ export function coverageOf(id = DEFAULT_ID) {
 /** 看她现在的思维：经验 / 模型 / 智力指标 */
 export function thinkingOf(id = DEFAULT_ID) {
   const b = ensureBrain(id);
+  const scoped = (rule, scope) => {
+    const phrase = scopePhrase(scope);
+    return phrase && /^在「/.test(String(rule ?? ''))
+      ? String(rule).replace(/^在「[^」]*」/, `在「${phrase}」`)
+      : rule;
+  };
   return {
     ok: true,
     text: thinkingSummary(b),
     metrics: thinkingMetrics(b),
     profile: b.thinking?.profile ?? {},
     experiences: (b.thinking?.experiences ?? []).filter((e) => e.status === 'active').slice(-20).map((e) => ({ id: e.id, move: e.move, moves: e.moves ?? [], anti: e.anti, confidence: e.confidence, scene: e.scene, variants: e.variants ?? [] })),
-    principles: (b.thinking?.principles ?? []).filter((p) => p.status === 'active').map((p) => ({ id: p.id, rule: p.rule, confidence: p.confidence, count: p.count, status: p.status })),
-    opinions: (b.thinking?.opinions ?? []).filter((o) => o.status === 'active').map((o) => ({ id: o.id, axis: o.axis, rule: o.rule, confidence: o.confidence, count: o.count, basis: o.basis ?? [], status: o.status })),
-    stalePrinciples: (b.thinking?.principles ?? []).filter((p) => p.status !== 'active').map((p) => ({ id: p.id, rule: p.rule, status: p.status })),
-    staleOpinions: (b.thinking?.opinions ?? []).filter((o) => o.status !== 'active').map((o) => ({ id: o.id, rule: o.rule, status: o.status })),
+    principles: (b.thinking?.principles ?? []).filter((p) => p.status === 'active').map((p) => ({
+      id: p.id, rule: p.rule, scope: p.scope ?? [], scopeText: scopePhrase(p.scope),
+      confidence: p.confidence, count: p.count, status: p.status,
+    })),
+    opinions: (b.thinking?.opinions ?? []).filter((o) => o.status === 'active').map((o) => ({
+      id: o.id, axis: o.axis, rule: scoped(o.rule, o.scope), scope: o.scope ?? [], scopeText: scopePhrase(o.scope),
+      confidence: o.confidence, count: o.count, basis: o.basis ?? [], status: o.status,
+    })),
+    stalePrinciples: (b.thinking?.principles ?? []).filter((p) => p.status !== 'active').map((p) => ({ id: p.id, rule: p.rule, scope: p.scope ?? [], status: p.status })),
+    staleOpinions: (b.thinking?.opinions ?? []).filter((o) => o.status !== 'active').map((o) => ({ id: o.id, rule: scoped(o.rule, o.scope), scope: o.scope ?? [], status: o.status })),
     adherenceLog: (b.thinking?.adherenceLog ?? []).slice(-10),
   };
 }
@@ -4343,7 +4371,7 @@ export function createBrain(options = {}) {
       relation: options.relation ?? 'parent',
       address: options.address ?? '',
       cardText: options.cardText,
-      cardName: options.cardName ?? id,
+      cardName: options.cardName,
     });
     forgetCache(id);
   } else if (options.cardText && options.replaceCard) {

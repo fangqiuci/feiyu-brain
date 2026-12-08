@@ -4,6 +4,23 @@
 
 ---
 
+## 3.1.10（2026-12-08）
+
+- 修复 `core/invariants.js`：`units` 不是数组时，先记录 I1 违规，不再直接 `for...of` 抛 TypeError 把整个体检打崩。
+- 修复 `core/memory.js` TTL：`facts` 真正永久；`impressions` 按 `lastAt + 730 天` 清理，不再每次结算都像刚存进去；卡片/长期记忆仍按 `expiresAt` 走生命周期。
+- 修复 `feiyu_observe`：被 prompt 噪音过滤时返回 `E_OBSERVE_REJECTED` / “没记下”，不再骗宿主说“记下了”。
+- 修复 `feiyu_init`：一句话人设可用（最低 4 字）；不传 `cardName` 时从正文猜名字，不再把 `default` 写进唤醒。
+- 修复 `thinkingOf`：`principles` / `opinions` 返回 `scope` 与 `scopeText`；观点规则不再把 bigram「程太」当情境词，`流程/程太/太绕` 会还原成「流程太绕」。
+- 修复 `lib/capabilities.mjs`：`unregisterCapability` / `clearCapabilities` 现在落盘；`clear` 后不会在重启时从 legacy 文件重新搬回来。
+- 修复 `lib/auto-loop.mjs` 的 learn-queue：未传 `dataDir` 时回退到脑自己的目录，并返回实际 `queue` 路径，不再静默 `consumed:0`。
+- 修复 `lib/plan.mjs`：`DANGER_RE` 不再是永远匹配不到的空正则；发送/删除/支付等动作能被标记（仍由宿主权限系统执行拦截）。
+- 修复 `lib/say.mjs` 环境变量拼写：`FEISHU_ALLOW_DIRECT` → `FEIYU_ALLOW_DIRECT`。
+- 修复安装器：`integrations/dafeiyu/install.mjs` 不再写死 `feiyu-brain-3.0.0.tgz`；没有 tgz 时明确报错。
+- 补 `lib/dsh-plugin.min.mjs` 兼容入口，避免旧版 jsDelivr 默认入口 404。
+- 修复 `lib/doctor.mjs` 工具数提示：不再说“9 个都在 / 16 个 exact”，按实际 `TOOLS.length`。
+- 发布门禁：`scripts/release.mjs` 现在先跑 `selftest`、`smoke`、`test-contract`、`test-thinking-deep`、`test-dsh-plugin`、`test-regressions`，再打包；`test-schema-rc5` 不再硬编码 22。
+- 文档：`OVERVIEW` 工具数改为 23（kernel 22 / full 23）；补 `docs/TOKEN-AUDIT.md` 的 DSH profile 调参片段，明确 npm 包不自动改宿主 profile。
+
 ## 3.1.9（2026-12-07）
 
 - **降 token：DSH 自动注入从 system 段挪到历史尾部。**

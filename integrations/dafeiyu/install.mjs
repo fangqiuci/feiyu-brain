@@ -28,11 +28,19 @@ const REMOVE = args.includes('--remove');
 const APP_ROOT = path.resolve(flag('app', HERE));
 const DEFAULT_PROFILE = path.join(APP_ROOT, 'data', 'profiles', 'work');
 const PROFILE = path.resolve(flag('profile', DEFAULT_PROFILE));
-const TGZ = path.resolve(flag('tgz', path.join(HERE, fs.readdirSync(HERE).find((f) => /^feiyu-brain-.*\.tgz$/.test(f)) || 'feiyu-brain-3.0.0.tgz')));
+// 不写死 3.0.0：安装器所在目录里有哪个版本的 tgz 就用哪个；没有就明确报错。
+const localTgz = fs.readdirSync(HERE)
+  .filter((f) => /^feiyu-brain-.*\.tgz$/i.test(f))
+  .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+const TGZ = path.resolve(flag('tgz', path.join(HERE, localTgz.at(-1) ?? 'feiyu-brain.tgz')));
 
 const log = (s = '') => console.log(s);
 const die = (s) => { console.error('✘ ' + s); process.exit(1); };
 
+if (!fs.existsSync(TGZ)) {
+  die('没找到 feiyu-brain tgz：' + TGZ
+    + '\n  把 feiyu-brain-<版本>.tgz 放到安装器同目录，或用 --tgz 指定完整路径。');
+}
 if (!fs.existsSync(path.join(PROFILE, 'package.json'))) {
   die('没找到 profile：' + PROFILE + '\n  用 --profile 指定，例如：--profile "D:/dafeiyu/data/profiles/work"');
 }

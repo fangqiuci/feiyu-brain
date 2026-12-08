@@ -591,9 +591,20 @@ export function settle(memory, now = Date.now(), opts = {}) {
   const archive = (item, reason) => { if (onArchive) onArchive(item, reason); };
 
   const fullExpiry = (item) => Number(item.expiresAt)
-    || ((item.lastRecall ?? item.at ?? now) + fullDays * DAY_MS);
+    || ((item.lastRecall ?? item.lastAt ?? item.at ?? now) + fullDays * DAY_MS);
   const cardExpiry = (item) => Number(item.expiresAt)
-    || ((item.lastRecall ?? item.at ?? now) + cardDays * DAY_MS);
+    || ((item.lastRecall ?? item.lastAt ?? item.at ?? now) + cardDays * DAY_MS);
+
+  const ttlDaysFor = (item) => {
+    switch (item?.kind) {
+      case 'fact': return TTL_DAYS.fact;
+      case 'taste': return TTL_DAYS.taste;
+      case 'impression': return TTL_DAYS.impression;
+      case 'episode': return TTL_DAYS.episode;
+      case 'card': return TTL_DAYS.card;
+      default: return cardDays;
+    }
+  };
 
   // ── 第一段：完整期到期 → 压扁（同一人同一天合成一条"大概"）──
   const keep = [];
@@ -634,7 +645,12 @@ export function settle(memory, now = Date.now(), opts = {}) {
     if (!item) return false;
     if (isPermanent(item)) return false;
     if (item.longTerm) return false;
-    return now >= cardExpiry(item);
+    const explicit = Number(item.expiresAt);
+    if (Number.isFinite(explicit) && explicit > 0) return now >= explicit;
+    const days = ttlDaysFor(item);
+    if (!Number.isFinite(days)) return false; // fact/taste 是永久的
+    const base = Number(item.lastRecall ?? item.lastAt ?? item.at ?? now);
+    return now >= base + days * DAY_MS;
   };
 
   const keepE = [];

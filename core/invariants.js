@@ -20,10 +20,11 @@ export function check(brain, ctx = {}) {
   const v = [];
   const add = (id, msg) => v.push({ id, msg });
 
-  const units = brain?.persona?.units ?? [];
+  const rawUnits = brain?.persona?.units ?? [];
+  const units = Array.isArray(rawUnits) ? rawUnits : [];
 
   // I1 人设唯一
-  if (!Array.isArray(brain?.persona?.units)) add('I1 人设唯一', 'units 必须是数组');
+  if (!Array.isArray(rawUnits)) add('I1 人设唯一', 'units 必须是数组');
 
   // I2 身份恒等
   for (const u of units) {

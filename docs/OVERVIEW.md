@@ -1,7 +1,7 @@
-# feiyu-brain · 功能与版本总览
+﻿# feiyu-brain · 功能与版本总览
 
-> 截至 **3.1.9**（2026-12-07）· 零依赖 · Node ≥ 20 · MIT
-> 22 个工具（kernel 21 / full 22）· 39 个 core 模块 + 24 个 lib 模块 · 194 项自测
+> 截至 **3.1.10**（2026-12-08）· 零依赖 · Node ≥ 20 · MIT
+> 23 个工具（kernel 22 / full 23）· 39 个 core 模块 + 25 个 lib 模块 · 194 项自测
 
 ---
 
@@ -113,7 +113,7 @@ POST /init /wake /observe /feel /say /diary /migrate /snapshot
 
 ---
 
-## 三、版本线（1.9 → 3.1.9）
+## 三、版本线（1.9 → 3.1.10）
 
 | 版本 | 加了什么 | 修了什么 |
 |---|---|---|
@@ -197,5 +197,6 @@ npx feiyu serve --port 7788   # 起边车（29 条协议 + 面板）
 - id: feiyu-brain
   name: feiyu-brain
   config:
-    mode: kernel        # kernel 21 / full 22（多 feiyu_app）
+    mode: kernel        # kernel 22 / full 23（多 feiyu_app）
 ```
+

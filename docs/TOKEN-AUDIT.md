@@ -103,6 +103,27 @@ autoInject: true
 
 `feiyu_status` / `feiyu_emotion` / `feiyu_snapshot` 是诊断，不是每轮上下文。
 
+### 4.6 DSH profile 调参不在 npm 包里（但别漏）
+
+npm 只装插件代码，不会改宿主的 `cordis.patch.yml`。DSH 用户要自己把这段合进 profile：
+
+```yaml
+compaction-basic:
+  thresholdRatio: 0.6
+  retainRatio: 0.1
+  headroomTokens: 32768
+  maxTokens: 4096
+spill-policy:
+  maxInlineTokens: 8000
+tool-result-pruner:
+  thresholdChars: 8000
+  headChars: 4000
+  tailChars: 1200
+```
+
+不应用这段，只修了“鱼脑不污染 system 前缀”那一半；宿主自己的长会话仍会膨胀。
+
+
 ---
 
 ## 5. 桥接侧可控项

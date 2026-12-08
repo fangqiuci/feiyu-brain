@@ -1,4 +1,4 @@
-﻿// 宿主给的验收标准（feiyu-brain-集成问题清单 §六），一条一条过。
+// 宿主给的验收标准（feiyu-brain-集成问题清单 §六），一条一条过。
 //
 //   node scripts/test-contract.mjs
 
@@ -679,13 +679,13 @@ t('细节全烂掉了，纲还在', () => {
   if (!person) throw new Error('纲也跟着没了');
 });
 
-t('太久没提，名字降级成"有个认识的"', () => {
+t('超过 2 年没提，人物印象会被清理，而不是永远新鲜', () => {
   mk('r5');
   const now = Date.now();
   for (let i = 0; i < 4; i += 1) B.observe('r5', { who: '扶摇', text: `第${i}次` });
   B.settleBrain('r5', now + 1200 * D);
-  const line = B.wakeLine('r5', { who: '扶摇' });
-  if (!line.includes('想不起来') && !line.includes('认识')) throw new Error(line.slice(0, 120));
+  const raw = B.exportBrain('r5');
+  if (raw.memory.impressions['扶摇']) throw new Error('2 年了人物印象还在');
 });
 
 t('模型可以提名一条纲', () => {

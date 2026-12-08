@@ -36,14 +36,24 @@ function sha256(file) {
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
-// 打包前先过 audit：红的包不许发出去
+// 打包前先过发布门禁：红的包不许发出去
+// selftest/smoke/contract/thinking/dsh 这些以前不在门禁里，挂了也能发；现在必须全过。
 try {
-  execFileSync(process.execPath, [path.join(HERE, 'scripts', 'audit.mjs')], { stdio: 'inherit' });
-  execFileSync(process.execPath, [path.join(HERE, 'scripts', 'check-api.mjs')], { stdio: 'inherit' });
-  execFileSync(process.execPath, [path.join(HERE, 'scripts', 'test-schema-rc5.mjs')], { stdio: 'inherit' });
-  execFileSync(process.execPath, [path.join(HERE, 'verify-package.mjs')], { stdio: 'inherit' });
+  const gates = [
+    'scripts/audit.mjs',
+    'scripts/check-api.mjs',
+    'scripts/test-schema-rc5.mjs',
+    'selftest.mjs',
+    'smoke.mjs',
+    'scripts/test-contract.mjs',
+    'scripts/test-thinking-deep.mjs',
+    'scripts/test-dsh-plugin.mjs',
+    'scripts/test-regressions-20261208.mjs',
+    'verify-package.mjs',
+  ];
+  for (const g of gates) execFileSync(process.execPath, [path.join(HERE, g)], { stdio: 'inherit' });
 } catch {
-  console.error('✘ audit / API / schema / package 预检没过，停止打包');
+  console.error('✘ 发布门禁没过（audit / API / schema / selftest / smoke / contract / thinking / dsh / package），停止打包');
   process.exit(1);
 }
 

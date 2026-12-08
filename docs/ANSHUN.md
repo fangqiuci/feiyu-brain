@@ -1,4 +1,4 @@
-# 接安顺「大肥鱼」桌面版
+﻿# 接安顺「大肥鱼」桌面版
 
 > 基于他们给的 `大肥鱼-除模型外清点.md` + `大肥鱼-除模型-代码.zip` 实际读过代码后的结论。
 
@@ -39,7 +39,7 @@ maxTokens 256
 // data/profiles/work/package.json
 {
   "dependencies": {
-    "feiyu-brain": "file:./feiyu-brain-3.0.0.tgz"
+    "feiyu-brain": "file:./feiyu-brain-3.1.10.tgz"
   },
   "dsh": {
     "profile": {
@@ -110,3 +110,5 @@ docs/ADAPTERS.md                     provider=anshun 用法
 - **不要**把我们的 `brain.json` 写进他们的 `data/` 根：他们有 `clean-tokens`、`clean-personal-data` 工具，会误删。
 - **不要**同时跑两个本地模型：`mai_replier` 是 9B 本地模型，并发会互相拖慢。
 - **不要**在没确认 8200 端口的情况下把 `anshun` 设成默认生产模型；先 `curl 127.0.0.1:8200/v1/models` 确认。
+
+

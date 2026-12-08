@@ -29,9 +29,32 @@
         # 角色卡目录（里面放 <名字>.md）。留空规则同上，落 ~/.feiyu-brain/roles。
         roleDir: ""
 
-        # 只注册你要的工具。不写 = 全注册（8 个）。
-        # 例：只要脑子不要那只开 App 的手 → [status, wake, observe, tick, feel, lint]
-        # tools: [status, wake, observe, tick]
+        # 只注册你要的工具。不写 = 全注册。
+        # 方案 A：autoInject 已经自动注入脑内状态，不再把重复的 wake 工具暴露给模型。
+        # 其余工具全部保留；需要手动 feiyu_wake 的宿主把 autoInject 设为 false 后再把 wake 加回来。
+        tools:
+          - init
+          - status
+          - observe
+          - tick
+          - feel
+          - calendar
+          - capability
+          - intent
+          - plan
+          - emotion
+          - act
+          - pulse
+          - mind
+          - coldstart
+          - think
+          - learn
+          - migrate
+          - starmap
+          - lint
+          - snapshot
+          - diary
+          - app
 
         # 影子模式：只写审计，不动人设、不落盘。想先看"会长成什么样"再决定接不接，用它。
         shadow: false

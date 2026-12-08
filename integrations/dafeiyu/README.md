@@ -1,11 +1,11 @@
-# 大肥鱼桌面版 · 集成说明
+﻿# 大肥鱼桌面版 · 集成说明
 
 ## 一、装成他们的 DSH 插件（推荐）
 
-1. 把 `feiyu-brain-3.0.0.tgz` 拷到：
+1. 把 `feiyu-brain-3.1.10.tgz` 拷到：
 
 ```
-<大肥鱼>\data\profiles\work\feiyu-brain-3.0.0.tgz
+<大肥鱼>\data\profiles\work\feiyu-brain-3.1.10.tgz
 ```
 
 2. 改 `data/profiles/work/package.json`：
@@ -13,7 +13,7 @@
 ```json
 {
   "dependencies": {
-    "feiyu-brain": "file:./feiyu-brain-3.0.0.tgz"
+    "feiyu-brain": "file:./feiyu-brain-3.1.10.tgz"
   },
   "dsh": {
     "profile": {
@@ -38,7 +38,7 @@ cd <大肥鱼>/data/profiles/work && pnpm install
 
 # 没有 pnpm / 离线
 # 直接把 tgz 解压成 node_modules/feiyu-brain
-tar -xzf feiyu-brain-3.0.0.tgz -C node_modules && mv node_modules/package node_modules/feiyu-brain
+tar -xzf feiyu-brain-3.1.10.tgz -C node_modules && mv node_modules/package node_modules/feiyu-brain
 ```
 
 4. 重启大肥鱼。她的模型会多出 **19 个** `feiyu_*` 工具（默认 kernel 模式；要开 `feiyu_app` 就把插件配置 `mode: full`，共 20 个）。
@@ -83,3 +83,5 @@ req.system_prompt += '\n\n' + wake;
 - `bundles` 和 `cordis.patch.yml` 二选一，别都写（会重复 entry）
 - 别把数据写进他们 `data/` 根（他们有清理个人数据的工具）
 - 本地 9B 别并发跑两份
+
+
