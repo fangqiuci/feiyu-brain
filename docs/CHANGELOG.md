@@ -4,6 +4,122 @@
 
 ---
 
+## 3.2.1（2026-12-12）
+
+> 3.2.1 已发布到 npm。本段里的每一条都已经在源码里跑通并有回归测试。
+> 上一版公开版是 3.1.10。
+
+**12-12 记忆档案层（10 年窗口外）**
+
+- 新增 `core/archive-index.js`：`years/<年>.idx.json` 年度关键词索引 + 按需加载旧年档。
+- 唤醒检索新增 archive 车道：10 年外的普通旧事，cue 命中索引才读对应年份，最多 3 条进【想到的】。
+- 不常驻内存、不改年档、不改老化；只读（档案命中暂不续命）。
+- 回归：`test-long-life` 10 项（2006 年“橘猫”可召回、不塞常驻内存、生成 idx）。
+- 说明：`docs/MEMORY-ARCHIVE-LAYER.md`。
+
+**12-12 实测工单 B1~B9**
+
+- **B2 经历污染**：`dsh-plugin` 的 observe 钩子先过滤「黑话学习器/群聊系统/报错/系统提示词」，并支持 `observeSkipSessions`（默认 `internal:`）。
+- **B3 念头只加温**：同一念头最多 3 次；超过 6 小时自动 `dropped`，不再出现「100% 想了 113 次」。
+- **B4 令牌长度**：桥接创建/加载统一 48 位；旧 32 位加载时升级、旧 token 留在脱敏集合。
+- **B5 `[object Object]`**：`【在别处看到的】` 的 favorite 对象取 `key/kind/name`，不再 `String(对象)`。
+- **B6 换模型检测**：从 `context.agent.model` 取 ≤64 字短名，写进 `profile.model`。
+- **B7 情绪上报**：QQ 预设要求明确夸奖/辱骂/道歉/重逢/安慰/责怪时调 `feiyu_feel`（显式 kind，不猜）。
+- **B8 节日**：新增 `scripts/teach-calendar.mjs`；意义只由人教。
+- **B9 会话轮换**：桥接按 `sessionRotateHours: 24` / `sessionRotateTurns: 200` 退役重建。
+- **B1 学习队列**：桥接工具发送路径已有 `queueLearnPairs`（本次核过，无需重复加）。
+
+**新用户验收修复（12-10）**
+
+- `POST /chat` 空 body 立即返回 `E_ARGS`（以前会进模型调用，没配模型时卡到网络超时）。
+- 同一进程 `configure({dataDir})` 换目录时清空脑缓存（以前会串到上一条鱼；单用户单目录不受影响）。
+- 新增 `scripts/acceptance-new-user.mjs`：模拟新用户完整第一天，87 项检查；`test-serve` 38 项、35/35 路由。
+
+**记忆寿命：10 年档（12-09）**
+
+- **第一次蜕皮提前到 7~14 天**：每条鱼按 id 定一个 7~14 天之间的日子，到点后的第一次结算，
+  把最弱的一条性格/偏好蜕成「我以前……」，只此一次；身份和规矩不动。之后回到慢衰减。
+- 默认从「21 天完整 / 2 年遗忘」调到「90 天完整 / 10 年遗忘 / 10 年加载窗口」。
+- **主题纲加质量门槛（小云反馈）**：高频泛词进停用词表（问题/事情/东西/感觉…）；
+  至少 2 个人提过，或同一个人跨 3 天，才算主题；文案改成「N 次、跨 D 天、M 个人提过」。
+  旧数据里的「问题」50 次 /「ke」50 次两条废纲，新代码会在下次结算时自愈清掉。
+- **曲线模式（`ttlPolicy: curve`，10 年档默认）**：不再 90 天一刀切，按 R(t) 平滑降级。
+  14 天保鲜 + 166 天半衰 = 第 180 天（半年）原文转摘要；约 1.6 年关键词；10 年墓地。90 天时 R=0.69，仍是原文。
+  前 14 天为保鲜期（R=1），第 15 天才开始下降（`curveGraceDays: 14`）。
+  被检索命中一次 → `decayR=1` 重新衰减；老数据没状态就按 `lastRecall` 反推。
+- 时长不再写死：`setMemoryTiming()` 跟着 `configure({compressDays, forgetDays, windowDays})` 走；
+  人物印象、卡片、长期记忆的 TTL 也一起跟 `forgetDays`。
+- `windowDays` 与 `forgetDays` 解耦：可以只加载 3 年省内存，但记得更久；默认两者都是 3650。
+- **重要记忆跨窗口**：年档索引记 `important` 数量，窗口外的年份只要有重要记忆就破例加载，不再被 10 年窗口作废。
+- **修掉一个会烧童年的 bug**：保存时曾按「当前加载的年份」清理年档，窗口外的 2019/2020 会被当空年删掉；现在只删 0 字节文件。
+- 回归：`scripts/test-long-life.mjs`（9 项，21 年年档）；`test-memory-hygiene`（19 项，含 10 年档印象、曲线、纲门槛、首蜕）。
+
+**今天（12-09）修掉的问题**（逐条细节见下）
+
+- 老宿主注入退化成 system 前缀 → 每轮整段前缀缓存失效（费用大头，约 5~10 倍价）。
+- 情绪自检三处：`recordVariant` 偷改调用方 vocab / 假变体计数 / `stageOf` 写死 10 词门槛。
+- 新增 13 个导出没进 API 分组，`check-api` 直接失败。
+- 边车测试只覆盖 31 条路由却对外报"31 条可用"；现在按 `ROUTE_LIST` 对账，35 条里实测 34 条（`/chat` 要真模型，显式跳过），漏测直接失败。
+- 老账重新实测（`scripts/bench-memory.mjs` / `bench-concurrency.mjs`）：30 进程并发 300 条不丢；observe 3.9 ms/条；唤醒预算 700、实际约 509 字；单条经历约 1.4 KB（旧文档"100 年 8.7MB"按低频率估的，改成分密度说）。
+- **一键配置真的能用了**：`scripts/apply-dsh-token-profile.mjs` 重写——profile 里已有 `compaction-basic` / `spill-policy` / `tool-result-pruner` 时就地改脚本管的键，其它字段与注释原样保留；写前备份、写后回读校验，对不上自动还原；没有 entry 才追加托管块。新增 `scripts/test-token-profile.mjs`（7 项）。
+- 文档：`integrations/dafeiyu/README.md`、`docs/ANSHUN.md` 不再写死 `feiyu-brain-3.1.10.tgz`，改成 `feiyu-brain-<版本>.tgz`；工具数从过时的 19/21 改成 22（kernel）/23（full）。
+- `qq-bridge/scripts/verify-agent-presets-017.mjs` 不再写死 3080，改读 `config.json` 的 `dsh.baseUrl`（DSH 每次重启都换端口）。
+- **新装即用：默认卡自动出生**。没有脑时第一次唤醒 / 第一条消息 / 第一次 `feiyu_status` 就出生「小鲸鱼」，不用先记得跑 `feiyu_init`；老鱼有 `brain.json` 永远加载自己的卡，不会被覆盖。**还没经历过任何事的新生儿，第一次 `feiyu_init` 带卡会直接把默认卡换掉**（`replaced: true`）；已经有过经历的鱼只能走 `POST /role`。不想要自动出生配 `autoBirth: false`（回到 3.1.10 的"必须显式初始化"）。`docs/OLD-FISH-MIGRATION.md` 重写：老鱼 = 新鱼，搬卡覆盖人设、搬目录连记忆一起走。
+- **memoryV2 的 active 加了门**：新增 `memory-v2-ctl.mjs promote`——claims 必须 ≥2，且 30 条评估召回不低于旧 memory 才允许切 active；过不了就打印差多少并拒绝。**不从 episode 自动抽 claim**（自由文本抽事实会编，记忆宁缺毋滥），默认继续 shadow。
+- **唤醒间隔也进一键配置**：`qq-bridge/scripts/apply-wake-profile.mjs`（status / apply --dry / apply --yes / revert），管 `sleepMinMs / sleepMaxMs / maxWakePerHour / maxWakePerMinute / batchWindowMs`，写前备份、写后回读校验；和 compaction 一起构成"频次 × 单次体积"两半。
+- **记忆卫生（12-09 自检）**：① 桌面宿主没有 sender 时 `who` 归到 `ownerName`（默认「主人」），不再写成无主记忆；② `addEpisode` 写入去重（同 id / 同人同话 10 秒内）；③ 年档兜底恢复的 `recent` 标 `_sharded`，不再被当成新经历重复追加；④ 检索时长经历截到 64 字、只差标点的去重；⑤ 主题纲只认汉字二元组，不再出现「ke」这种英文碎片；⑥ `agent` 是字符串时不再让 WeakMap 抛错打断 inbox 监听。新增 `scripts/test-memory-hygiene.mjs`（8 项）、`scripts/memory-dedupe.mjs`、`scripts/memory-backfill-who.mjs`（旧记忆补归属，默认 dry-run）。
+- **脑 id 归一**：`createBrain` / `assertSafeBrainId` 统一 trim，`"default "` 不会再在磁盘上生出第二条鱼（真实数据里确实有一条 11-28 留下的影子鱼）。
+- **`POST /chat` 不再 500**：没配模型时返回 `E_CHAT` + 可照做的提示（以前是 500 + "fetch failed"）；`test-serve` 补了这项，35 条路由全部本地打到。
+- **快照保留策略**：自动快照同 family 只留最近 2 个、总数 ≤12，手动命名的永远保留；`snapshotBrain` 打完自动收，存量用 `scripts/snapshot-prune.mjs` 清（先备份）。真实鱼 14 → 6 个。不传名字的纯时间戳快照也算自动（以前被当成手动命名，永远不清）。
+- **印象表只增不减**：保存时对 `memory.impressions` 的 count/lastAt 取 max（tick 清理掉的人不复活），运行中进程的旧内存不会把回填后的次数覆盖回去。`memory-backfill-who.mjs` 顺带按年档重算印象。
+- **加载时对账**：`ensureBrain` 从磁盘加载后按年档重算每个人的 `count/lastAt`（只增不减）。这样即使运行中的旧进程把印象覆盖回 2，下次重启加载就自动回到 144，不用再手工跑回填脚本。
+- 新增 `scripts/test-edge-cases.mjs`（10 项）：坏档、丢年档、10 进程并发、200KB 文本、emoji/零宽/RTL、1970/2099 时间跳变、路径遍历 id、正则线索、边车乱参、印象合并。
+
+**今天下午补的（12-09 16:00 后）**
+
+- 检索条数硬上限：900 字预算之外再加“最多 10 条”（`RETRIEVE_MAX_ITEMS`），防三条长经历吃光名额。
+- 唤醒分层：`wakeLayers()` 把稳定前缀（人设+思维）和易变尾部（心情/记忆）分开；`hysteresisWindow()` 滞回历史窗口，缓存友好。说明 `docs/PROMPT-LAYERS.md`，回归 5 项。
+- prompt 噪音精度优先：以前以「【当前时间】」开头就丢，用户引用会被吞；现在只认带日期的时间块/脑内状态块/够长的系统标记。回归加两条误杀用例。
+- 主题纲质量门槛：停用词 + 至少 2 人 / 同一人跨 3 天；文案带“跨几天、几个人”。
+- 第一次蜕皮：7~14 天之间只蜕一次，蜕最弱的一条性格/偏好；身份和规矩不动。回归 5 项。
+
+**今天补上的能力**
+
+- 情绪实例 → 自动归纳（`instances` 此前从无代码写入，`induce()` 永远凑不够）。
+- 变体按坐标聚合、分裂候选、命名回填（`variant:<母词>`），母词摘支。
+- E1~E4 校验 + E4 比较最近两条实例的身体反应。
+- 情绪表达层 `core/expression.js`（七种输出，只读投影）。
+- memoryV2 影子层（claims 时间有效性、人物页、事件，默认 shadow 不接管）。
+- `GET /expression`、`GET /expression/providers`、`feiyu_emotion action=check`。
+
+**细节**
+
+- **缓存保护：老宿主不再默认把注入写进 system 前缀**。DSH 的 `systemPrompt.context()` 会把脑内状态做成历史尾部的 user-role 快照（缓存友好）；没有这个 API 的老宿主原来会退回 `systemPrompt.section()`，而 section 写在 system 开头——每轮唤醒内容一变，整段前缀缓存全断，未命中按原价计费（约 5~10 倍）。现在默认**不退回**、只告警；老宿主确实要注入就显式配 `allowSectionInject: true`。回归：`scripts/test-dsh-message-shapes.mjs`。
+
+- **记忆影子层 memoryV2**：新增 `core/memory-v2.js`（独立 `memory-v2.json`：claims 带 validFrom/validTo 的冲突消解、人物页、事件、审计、统计）、`core/memory-v2-index.js`（零依赖倒排索引，可选 embedding）；`scripts/memory-v2-ctl.mjs`（status/enable/migrate/disable/drop/rollback）、`scripts/memory-v2-index.mjs`（build/query/status）、`scripts/eval-memory-v2.mjs`、`scripts/test-memory-v2.mjs`。默认 **shadow**：只写不接管，旧 `brain.memory` 仍是唯一唤醒来源；`active` 要 `claims>=2` 才替换。真实鱼写入时：claims 1 / people 3 / events 117（events 仍在涨，claims 不动——见 `notes/OPEN-ISSUES-20261209.md`）。
+- **情绪表达层（第③层）**：新增 `core/expression.js`——把 PAD/mood 投影成"脸/声音怎么摆"，纯函数、只读、不联网；七种输出 `generic / live2d / vrm / emotivoice / elevenlabs / gpt-sovits / sillytavern`；自定义映射可覆盖；`GET /expression`、`GET /expression/providers`；`scripts/expression.mjs`；接入说明 `docs/EMOTION-EXPRESSION.md`；回归 `scripts/test-expression.mjs`（17 项）。
+- **情绪自研补完（阶段三真的跑得到）**：`core/emotion.js` 新增 `addInstance` / `recordVariant` / `splitCandidates` / `validity`；`feel()` 每次叫得出词就把这一轮记成实例（同词 5 分钟内不重复记，最多 20 条），攒够 3 条自动 `induce` 出她自己的定义并写审计。此前 `instances` 从来没有代码写入，`induce()` 永远凑不够——"她自己归纳情绪"是纸面功能。
+- **变体不再只是字符串**：落在原型半径外的感受按坐标聚成 `variants`；变体积够（≥3）且离原型够远（≥0.8×半径）时进 `splitCandidates`。**只给候选、不自动命名**——词要外来（propose/confirm），她自己编词就是乱编。
+- **变体命名（分裂成新词）**：`propose` 支持 `parent`，把某个候选变体收成正式的词；群友提的要主人确认，主人自己提的直接学。坐标取自那个变体，来源里带一条 `variant:<母词>`（人给的名字 + 她自己的实证）；收下之后把母词里那一支摘掉，避免同一坐标既是"变体"又是"独立词"。
+- **E4 加强**：`validity()` 现在会比较最近两条实例的身体反应（`comparePads`/`compareLine`），起因不同、或三轴差出一截（距离 ≥0.1），才算"解释得清这次和上次不同"；只有一条实例时没有"上次"，E4 不成立。`check` 会连"这次比上次更没辙"一起说出来。
+- **E1~E4 校验**：`validity()` 按《规范》§4.5 判"这一轮情绪成不成立"（有触发 / 有身体反应 / 有行为倾向 / 能解释差别），`feiyu_emotion` 新增 `check` 动作；`vocabOf()` 返回 `variants` 与 `candidates`。
+- **自检修掉的三处**：① `recordVariant` 原来浅拷贝后就地改变体对象，等于偷偷改了调用方传进来的 vocab；改成复制再改。② 变体计数没跟"五分钟内不重复记实例"联动，一次对话能刷出三支假变体；现在只在"这一轮算新感受"时计。③ `stageOf` 写死"少于 10 个词算阶段一"，学会第一个词、甚至归纳出定义还显示"只会说说不清"；改成按能力判：0 词阶段一 / 有词阶段二 / 有自己归纳的定义阶段三。
+- **回归**：`scripts/test-emotion-core.mjs`（25 项）。
+- **DSH 注入形状修复**：`lib/dsh-plugin.mjs` 的 `dshMessageText()` 现在接受字符串 `content`、数组 `{type:'text'}`、`{type:'input_text'}`；遇到 `input_image` 不抛错，不再中断 `agent/inbox/inserted` 后续监听。
+- **只发图不再沿用旧 cue**：图片消息无文本时清空当前 agent 的 cue，避免继续拿上一条文本做检索。
+- **apply 幂等**：同一 `ctx` 第二次 `apply()` 直接返回，不再重复注册 44 次工具/context。
+- **context 注册失败回退**：`systemPrompt.context()` 抛 duplicate/拒绝时回退 `systemPrompt.section()`，不再让插件半加载。
+- **空注入诊断**：`hasBrain=false` / 人设为空 / wake 为空时写一次日志，说明当前 dataDir 和先 `feiyu_init`。
+- **sender 归一**：从 `source.name` / `source.userId` 等元数据取 `who`，不再总是空。
+- 回归：`scripts/test-dsh-message-shapes.mjs`。
+- **安装后提示**：首次唤醒带一次【安装提示】，指向 `docs/INSTALL-DSH-TOKEN.md`；之后不再重复。提示只存在于 DSH 注入，不发群通知。
+- **安装文档**：新增 `docs/INSTALL-DSH-TOKEN.md`，含 profile 状态、apply/revert、手工合并、备份和“交给安装助手”的说明。
+- **profile 工具**：新增 `scripts/apply-dsh-token-profile.mjs`（status / apply / revert）；已有 compaction 配置时拒绝覆盖，避免整块替换丢字段。
+- **API 边界补齐**：新增的 13 个导出（expression 组 6 个 + emotion 组 7 个）原先没有进 `lib/api.mjs` 分组表，`check-api` 直接失败；已分组并重新生成 `docs/API.md`（导出 243 个，全部有归属）。
+- **状态行与词表**：`feiyu_status` 的「情绪」行现在会显示"自己归纳 N 个"和"待命名变体 M"；`vocabOf()` 返回 `variants` / `candidates`；`snapshot.emotion` 增加 `induced` / `variants` / `candidates`。
+- **观察里的显式事实**：`feiyu_observe` 的 `facts` 现在接受 JSON 字符串并解析成显式事实（以前只收对象，字符串会被丢掉）；KEEP 列表补 `facts` / `fact`。
+- **回归补充**：`scripts/test-regressions-20261208.mjs`（今日修复回归）、`scripts/test-dsh-message-shapes.mjs`（DSH 消息形状/幂等/回退）。
+
 ## 3.1.10（2026-12-08）
 
 - 修复 `core/invariants.js`：`units` 不是数组时，先记录 I1 违规，不再直接 `for...of` 抛 TypeError 把整个体检打崩。

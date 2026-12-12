@@ -84,7 +84,9 @@ export const BRAINS_DIR = brainsDir();
 
 /** 脑 id：只允许安全字符，禁止路径分隔符 / .. / Windows 保留名 */
 export function assertSafeBrainId(id) {
-  const v = String(id ?? '');
+  // 统一去掉首尾空白：否则 "default " 会在磁盘上生出第二个目录，
+  // Windows 还会把它当 "default" 打开 —— 看起来像"鱼丢了两天记忆"，其实是两条鱼。
+  const v = String(id ?? '').trim();
   if (!v) throw new Error('脑 id 不能为空');
   if (v.length > 80) throw new Error('脑 id 太长（最多 80 字符）');
   if (v === '.' || v === '..' || /[\\/]/.test(v) || v.includes('\0')) {
@@ -208,7 +210,7 @@ export function readJson(file, fallback = null) {
  */
 
 const DAY = 24 * 60 * 60 * 1000;
-let episodeWindowDays = 730; // 打开时加载最近多少天的经历
+let episodeWindowDays = 3650; // 打开时加载最近多少天的经历（10 年档）
 
 export function setEpisodeWindow(days) {
   const n = Number(days);
@@ -508,16 +510,20 @@ function loadBrainInner(id) {
   const eps = [];
   for (const [y, meta] of Object.entries(shards)) {
     const to = Number(meta?.to) || 0;
-    if (to && to < cutoff) continue;              // 太老的年份：不加载
+    // 窗口外的年份不加载；但这一年的 shards 里记着"有重要记忆"就必须加载，
+    // 否则 important 的"永不遗忘"会被 10 年窗口直接作废。
+    if (to && to < cutoff && !(Number(meta?.important) > 0)) continue;
     eps.push(...readYearShard(id, Number(y)));
   }
   // 防御：万一旧版本留下的 brain.json 里还有 episodes，也并进来
   if (Array.isArray(main.memory.episodes) && main.memory.episodes.length) {
     eps.push(...main.memory.episodes);
   }
-  // 年档读不到东西（丢了/坏了）但有兜底：用最近 30 条先顶着，别让她瞬间失忆
+  // 年档读不到东西（丢了/坏了）但有兜底：用最近 30 条先顶着，别让她瞬间失忆。
+  // ⚠️ 这些是从 brain.json 读回来的"副本"，年档里本来就有；必须标 _sharded，
+  //    否则 saveBrain 会以为它们是新经历再追加一遍 —— 历史上 50% 的重复行就是这么来的。
   if (!eps.length && Array.isArray(main.memory.recent) && main.memory.recent.length) {
-    eps.push(...main.memory.recent);
+    eps.push(...main.memory.recent.map((e) => ({ ...e, _sharded: true })));
   }
   main.memory.episodes = eps.sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
 
@@ -665,6 +671,30 @@ function saveBrainUnlocked(brain, { merge = false } = {}) {
       }
     } catch { /* 合并失败就按自己的写 */ }
   }
+
+  // 印象表"只增不减"：即使不 merge，也要跟磁盘取 max。
+  // 场景：运行中的插件内存里是"主人 2 次"，磁盘刚被脚本改成"144 次"，
+  // 下一次 observe 落盘就会把 144 覆盖回 2。count/lastAt 都是单调量，取大永远安全。
+  // 只对"内存里仍然存在的人"取 max：tick 清理掉的人不能被磁盘上的旧条目复活。
+  try {
+    const disk = readJson(file, null);
+    const mineAll = brain.memory?.impressions;
+    if (disk?.memory?.impressions && typeof disk.memory.impressions === 'object'
+      && mineAll && typeof mineAll === 'object') {
+      const merged = { ...mineAll };
+      for (const [who, mine] of Object.entries(mineAll)) {
+        const theirs = disk.memory.impressions[who] ?? {};
+        merged[who] = {
+          ...theirs,
+          ...mine,
+          count: Math.max(Number(mine?.count ?? 0), Number(theirs?.count ?? 0)),
+          lastAt: Math.max(Number(mine?.lastAt ?? 0), Number(theirs?.lastAt ?? 0)),
+          traits: [...new Set([...(theirs?.traits ?? []), ...(mine?.traits ?? [])])],
+        };
+      }
+      brain.memory.impressions = merged;
+    }
+  } catch { /* 读不到磁盘就按内存写 */ }
   try {
     // 备份：小档每次写；大档最多 10 分钟一次（不然 5000 万条白占 85TB）。
     // 但绝不能"大档就永远不备份"——单坏恢复全靠它。
@@ -691,28 +721,37 @@ function saveBrainUnlocked(brain, { merge = false } = {}) {
       byYearFresh.get(y).push(e);
     }
     for (const [y, list] of byYearFresh) {
-      for (const one of list) appendYearShard(brain.id, y, one);
+      for (const one of list) {
+        appendYearShard(brain.id, y, one);
+        // 标一下：这条已经落过年档，同一进程里再 save 不要重复追加。
+        // （_sharded 只活在内存里，不会被写进 brain.json）
+        one._sharded = true;
+      }
     }
     brain.meta = brain.meta ?? {};
     brain.meta._shardAt = Math.max(...fresh.map((e) => Number(e?.at) ?? 0));
   }
   
-  // 分片已经在上面"追加"过了；这里只做清理（某年被清空就删文件），不再重写整年
-  const years = new Set(eps.map((e) => yearOf(e.at)));
+  // ⚠️ 这里**绝不能**按"当前加载进来的年份"去删年档。
+  // 加载窗口默认只读最近 forgetDays（730 天），窗口外的年份本来就不在 eps 里；
+  // 以前按 `years = eps 里的年份` 清理，会把 2019/2020 整年文件当"空年"删掉——
+  // 对一只按 150 年设计的鱼来说，这等于每次保存都在烧她的童年。
+  // 现在只清"真的空的（0 字节）"文件，其它一律不动。
   try {
     const dir = yearsDir(brain.id);
     if (fs.existsSync(dir)) {
       for (const f of fs.readdirSync(dir)) {
-        const y = Number(f.replace(/\.jsonl$/, ''));
-        if (Number.isFinite(y) && !years.has(y)) {
-          try { fs.unlinkSync(path.join(dir, f)); } catch { /* 忽略 */ }
-        }
+        if (!f.endsWith('.jsonl')) continue;
+        try {
+          if (fs.statSync(path.join(dir, f)).size === 0) fs.unlinkSync(path.join(dir, f));
+        } catch { /* 单个文件删不掉不影响其它 */ }
       }
     }
   } catch { /* 读不到目录就算了 */ }
 
   // 索引要保留每一年"最后一条的时间"（to）—— 加载时靠它判断窗口，
   // 只写 count 会让所有年份都被当成"很久以前"，懒加载失效（2019 也被读进来）
+  const years = new Set(eps.map((e) => yearOf(e.at)));
   const shards = { ...(brain.memory?.shards ?? {}) };
   for (const y of years) {
     const list = eps.filter((e) => yearOf(e.at) === y);
@@ -720,6 +759,8 @@ function saveBrainUnlocked(brain, { merge = false } = {}) {
     shards[y] = {
       count: list.length,
       ...(ats.length ? { from: Math.min(...ats), to: Math.max(...ats) } : {}),
+      // 这一年年档里有多少"重要记忆"：加载时窗口外的年份靠它决定要不要破例读进来
+      ...(list.some((e) => e?.important) ? { important: list.filter((e) => e?.important).length } : {}),
     };
   }
 

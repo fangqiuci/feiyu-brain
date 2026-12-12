@@ -1,10 +1,10 @@
-# API 边界（3.1.5）
+# API 边界（3.2.1）
 
 > 由 `node scripts/check-api.mjs --write` 生成，不要手改。
 
-共 227 个导出。
+共 246 个导出。
 
-## life（17）
+## life（18）
 
 出生、配置、数据目录、存/取整条鱼
 
@@ -18,6 +18,7 @@ api.life.dataDirSource
 api.life.ensureBrain
 api.life.exportBrain
 api.life.forgetCache
+api.life.hasBrain
 api.life.importBrain
 api.life.isDataDirInsidePackage
 api.life.listBrains
@@ -28,7 +29,7 @@ api.life.runtimeOptions
 api.life.stuckOf
 ```
 
-## wake（12）
+## wake（13）
 
 唤醒：她此刻该带什么上下文
 
@@ -45,9 +46,10 @@ api.wake.toCue
 api.wake.toObservation
 api.wake.wakeLine
 api.wake.wakeParts
+api.wake.looksLikePromptNoise
 ```
 
-## persona（25）
+## persona（26）
 
 人格卡、叙事、风格、词汇、特质
 
@@ -62,6 +64,7 @@ api.persona.flowName
 api.persona.howWouldSheSpeak
 api.persona.identityCheck
 api.persona.importRoleCard
+api.persona.guessCardName
 api.persona.importVocab
 api.persona.isOutburst
 api.persona.lintCard
@@ -117,9 +120,9 @@ api.memory.touchByIds
 api.memory.verifyMemory
 ```
 
-## emotion（27）
+## emotion（34）
 
-OCC 评价、激素、心情、身体感觉
+OCC 评价、激素、心情、身体感觉、实例/变体/归纳、E1~E4
 
 ```
 api.emotion.LABELS
@@ -149,6 +152,26 @@ api.emotion.proposeEmotion
 api.emotion.confirmEmotionProposal
 api.emotion.rejectEmotionProposal
 api.emotion.emotionProposalOf
+api.emotion.addEmotionInstance
+api.emotion.recordEmotionVariant
+api.emotion.emotionSplitCandidates
+api.emotion.emotionValidity
+api.emotion.emotionValidityOf
+api.emotion.emotionComparePads
+api.emotion.emotionCompareLine
+```
+
+## expression（6）
+
+情绪表达层：PAD → 脸/声音怎么摆（只读投影，不写脑）
+
+```
+api.expression.EXPRESSION_VERSION
+api.expression.EXPRESSION_PROVIDERS
+api.expression.FACES
+api.expression.expressionOf
+api.expression.expressionProject
+api.expression.expressionProviders
 ```
 
 ## relation（15）
@@ -288,7 +311,7 @@ api.apps.tasteOf
 api.apps.trialResult
 ```
 
-## snapshot（14）
+## snapshot（17）
 
 快照、日记、迁移、脑包
 
@@ -302,11 +325,14 @@ api.snapshot.importPack
 api.snapshot.listDiary
 api.snapshot.listSnapshots
 api.snapshot.migrateAll
+api.snapshot.pruneSnapshots
 api.snapshot.readDiary
 api.snapshot.restoreBrain
 api.snapshot.snapshot
 api.snapshot.snapshotBrain
 api.snapshot.writeDiary
+api.snapshot.SNAPSHOT_KEEP_PER_FAMILY
+api.snapshot.SNAPSHOT_KEEP_TOTAL
 ```
 
 ## starmap（4）

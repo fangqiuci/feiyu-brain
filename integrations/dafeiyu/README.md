@@ -1,11 +1,11 @@
-﻿# 大肥鱼桌面版 · 集成说明
+# 大肥鱼桌面版 · 集成说明
 
 ## 一、装成他们的 DSH 插件（推荐）
 
-1. 把 `feiyu-brain-3.1.10.tgz` 拷到：
+1. 把 `npm pack` 出来的 tgz（文件名形如 `feiyu-brain-<版本>.tgz`）拷到：
 
 ```
-<大肥鱼>\data\profiles\work\feiyu-brain-3.1.10.tgz
+<大肥鱼>\data\profiles\work\feiyu-brain-<版本>.tgz
 ```
 
 2. 改 `data/profiles/work/package.json`：
@@ -13,7 +13,7 @@
 ```json
 {
   "dependencies": {
-    "feiyu-brain": "file:./feiyu-brain-3.1.10.tgz"
+    "feiyu-brain": "file:./feiyu-brain-<版本>.tgz"
   },
   "dsh": {
     "profile": {
@@ -38,10 +38,10 @@ cd <大肥鱼>/data/profiles/work && pnpm install
 
 # 没有 pnpm / 离线
 # 直接把 tgz 解压成 node_modules/feiyu-brain
-tar -xzf feiyu-brain-3.1.10.tgz -C node_modules && mv node_modules/package node_modules/feiyu-brain
+tar -xzf feiyu-brain-<版本>.tgz -C node_modules && mv node_modules/package node_modules/feiyu-brain
 ```
 
-4. 重启大肥鱼。她的模型会多出 **19 个** `feiyu_*` 工具（默认 kernel 模式；要开 `feiyu_app` 就把插件配置 `mode: full`，共 20 个）。
+4. 重启大肥鱼。她的模型会多出 **22 个** `feiyu_*` 工具（默认 kernel 模式；要开 `feiyu_app` 就把插件配置 `mode: full`，共 23 个）。
 
 5. 数据目录显式指到他们包内（不要用默认的 `~/.feiyu-brain`）：
 

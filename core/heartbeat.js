@@ -54,6 +54,15 @@ export function pulse({ mind, drive = {}, want = null, topDim = 0, wantsCount = 
   }
 
   // ② 清理 + 衰减
+  // 过了 TTL 的念头标记 dropped（不是悄悄过滤）：状态里能看到“想过但没做，过期了”
+  for (const t of mind.thoughts) {
+    const tooOld = now - Number(t.createdAt ?? now) > HEARTBEAT.thoughtTtlMs;
+    const expired = !t.expiresAt || t.expiresAt <= now;
+    if (!t.done && !t.dropped && (tooOld || expired)) {
+      t.dropped = true;
+      t.droppedAt = now;
+    }
+  }
   mind.thoughts = liveThoughts(mind, now);
   for (const t of mind.thoughts) {
     t.intensity = clamp01(Number(t.intensity ?? 0.6) - HEARTBEAT.decayPerPulse);
@@ -88,11 +97,18 @@ export function pulse({ mind, drive = {}, want = null, topDim = 0, wantsCount = 
   // ⑤ 已经有同一件事的念头 → 攒起来，不新开
   const same = mind.thoughts.find((t) => !t.done && t.thought === want.thought);
   if (same) {
-    // 前面刚统一衰减了 0.1，这里要补回来再涨一点：净 +0.08
-    same.intensity = clamp01(same.intensity + 0.18);
+    const times = Number(same.times ?? 1);
+    // 同一件事想 3 次就够了：再加热只会变成“100% 想了 113 次”的假念头
+    if (times >= 3) {
+      same.lastAt = now;
+      return { pulsed: false, thought: null, reason: '这件事已经想了 3 次，等她自己动手' };
+    }
+    // 前面刚统一衰减了 0.1，这里补一点：净效果是缓慢降温，不是越攒越热
+    same.intensity = clamp01(Number(same.intensity ?? 0.6) + 0.06);
     same.lastAt = now;
-    same.times = (same.times ?? 1) + 1;
-    return { pulsed: true, thought: same, reason: '又想到这件事了（更想了）' };
+    same.times = times + 1;
+    same.expiresAt = now + HEARTBEAT.thoughtTtlMs;
+    return { pulsed: true, thought: same, reason: '又想到这件事了' };
   }
 
   const thought = {

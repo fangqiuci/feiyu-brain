@@ -3,6 +3,8 @@
 // 对应《大脑规范-定稿》§三 与《逻辑内核-定稿》§3.4 / §3.5。
 // 核心：忘了就是真的没有（不是"想不起来"）。
 
+import { fitCurve, curveRetention, retentionWithGrace, tierOf as curveTier } from './decay-curve.js';
+
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
@@ -19,6 +21,24 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
 export const FULL_DAYS = 21;        // 完整记忆能躺多久
 export const CARD_DAYS = 730;       // 卡片能躺多久（2 年）
 export const LONG_DAYS = 730;       // 长期记忆能躺多久（2 年）
+
+/**
+ * 运行时时间参数。默认值只是"出厂设置"，真正跑起来由 configure() 调
+ * setMemoryTiming() 覆盖（比如 10 年档：full 90 天 / card 3650 天）。
+ * 以前这些数是写死的常量，导致"想调寿命"只能改代码。
+ */
+const TIMING = { fullDays: FULL_DAYS, cardDays: CARD_DAYS, longDays: LONG_DAYS };
+
+export function setMemoryTiming({ fullDays, cardDays, longDays } = {}) {
+  if (Number.isFinite(fullDays) && fullDays > 0) TIMING.fullDays = Math.floor(fullDays);
+  if (Number.isFinite(cardDays) && cardDays > 0) TIMING.cardDays = Math.floor(cardDays);
+  if (Number.isFinite(longDays) && longDays > 0) TIMING.longDays = Math.floor(longDays);
+  return { ...TIMING };
+}
+
+export function memoryTiming() {
+  return { ...TIMING };
+}
 export const EXTEND_DAYS = 30;      // 被提一次，卡片续命多少天（第一次）
 export const REVIEW_GAIN = 1.55;    // 每被用到一次，续命时长 ×1.55
 export const EXTEND_MAX_DAYS = 365; // 单次续命封顶（一年）
@@ -39,6 +59,8 @@ export const FORGET_DAYS = CARD_DAYS;
 export const TTL_DAYS = { episode: CARD_DAYS, impression: CARD_DAYS, imagination: CARD_DAYS, card: CARD_DAYS, fact: Infinity, taste: Infinity };
 
 export const RETRIEVE_BUDGET_CHARS = 900; // ≈800 token（中文约 1.1~1.3 字/token）
+/** 一次检索最多带几条。预算管"多长"，这个管"几条"——防三条长经历吃光名额。 */
+export const RETRIEVE_MAX_ITEMS = 10;
 export const CARD_THRESHOLD_CHARS = 6000;  // 上下文超过这个数就该压卡片
 export const CARD_MAX_CHARS = 160;
 
@@ -97,14 +119,18 @@ export function distillGists(memory, now = Date.now(), { minCount = GIST_MIN_COU
   // ② 主题纲：反复出现的词，从卡片和细节里提炼
   //    只认"实词"——含虚词的二元组（「了上」「的第」「学的」）一律不要
   const FUNC = new Set('的了是我你他她它这那就都也还很不在有和与或但而并没被把给对从到为着过吗呢吧啊呀嘛哦嗯一个些么什怎样'.split(''));
-  const isRealWord = (g) => g.length === 2 && !FUNC.has(g[0]) && !FUNC.has(g[1]) && !STOP_GRAMS.has(g);
+  // 只认中日韩汉字二元组：以前 "ke"（英文单词切出来的）也会被当成主题，
+  // 结果是"「ke」这件事，前后出现过 50 次"这种谁都不懂的纲。
+  const isRealWord = (g) => /^[\u4e00-\u9fa5]{2}$/.test(g) && !FUNC.has(g[0]) && !FUNC.has(g[1]) && !STOP_GRAMS.has(g);
 
   const df = new Map();   // 出现在多少条不同经历里
   const days = new Map(); // 横跨多少天（同一天刷十遍不算"反复出现的主题"）
+  const speakers = new Map(); // 谁提过：至少两个人，或同一个人跨 3 天，才算"主题"
   for (const e of [...(memory.episodes ?? []), ...(memory.cards ?? [])]) {
     const t = String(e.what ?? e.text ?? '');
     if (t.length < 4) continue;
     const day = dayStr(e.at ?? e.cardedAt ?? now);
+    const who = String(e.who ?? '').trim();
     const seen = new Set();
     for (const g of bigrams(t)) {
       if (!isRealWord(g) || seen.has(g)) continue;
@@ -112,11 +138,19 @@ export function distillGists(memory, now = Date.now(), { minCount = GIST_MIN_COU
       df.set(g, (df.get(g) ?? 0) + 1);
       if (!days.has(g)) days.set(g, new Set());
       days.get(g).add(day);
+      if (who) {
+        if (!speakers.has(g)) speakers.set(g, new Set());
+        speakers.get(g).add(who);
+      }
     }
   }
-  // 要同时满足：出现够多次 + 横跨至少两天。跨天是关键——同一天重复是刷屏，不是主题。
+  // 要同时满足：出现够多次 + 跨至少两天 + （至少两个人提过，或同一个人跨 3 天）。
   const topics = [...df.entries()]
-    .filter(([g, n]) => n >= minCount && (days.get(g)?.size ?? 0) >= 2)
+    .filter(([g, n]) => {
+      const dayCount = days.get(g)?.size ?? 0;
+      const speakerCount = speakers.get(g)?.size ?? 0;
+      return n >= minCount && dayCount >= 2 && (speakerCount >= 2 || dayCount >= 3);
+    })
     .sort((a, b) => b[1] - a[1])
     .slice(0, 2);
 
@@ -138,12 +172,14 @@ export function distillGists(memory, now = Date.now(), { minCount = GIST_MIN_COU
   for (const [word, n] of topics) {
     const id = `g_topic_${word}`;
     const span = spanOf(word);
+    const dayCount = days.get(word)?.size ?? 0;
+    const speakerCount = speakers.get(word)?.size ?? 0;
     gists.set(id, {
       id,
       kind: 'gist',
       topic: 'theme',
       keyword: word,
-      text: `「${word}」这件事，前后出现过 ${n} 次`,
+      text: `「${word}」这件事，${n} 次、跨 ${dayCount} 天${speakerCount > 1 ? `、${speakerCount} 个人提过` : ''}`,
       count: n,
       firstAt: span.firstAt,
       lastAt: span.lastAt,
@@ -262,6 +298,11 @@ const STOP_GRAMS = new Set([
   '什么', '这个', '那个', '一下', '可以', '就是', '然后', '现在', '今天', '真的',
   '不是', '没有', '一个', '我们', '你们', '他们', '怎么', '为什么', '知道', '觉得',
   '时候', '已经', '还是', '但是', '因为', '所以', '如果', '这样', '那样', '可以',
+  // 3.2.2：高频泛词不再单独成纲——「问题」「事情」这种词出现 50 次也不构成主题
+  '问题', '事情', '东西', '感觉', '可能', '应该', '需要', '开始', '看到', '出来',
+  '起来', '下去', '上去', '回来', '过去', '一直', '其实', '有点', '一点', '一样',
+  '这种', '那种', '刚才', '没事', '谢谢', '再见', '哈哈', '呵呵', '好的', '行吧',
+  '是啊', '对啊', '对不对', '是不是', '能不能', '要不要', '有没有', '什么', '怎么',
 ]);
 
 function topicGrams(s) {
@@ -353,7 +394,7 @@ export function markImportant(memory, id, now = Date.now()) {
   memory.episodes = (memory.episodes ?? []).map((e) => {
     if (e.id !== id) return e;
     n += 1;
-    return { ...e, important: true, longTerm: true, compressed: false, expiresAt: now + LONG_DAYS * DAY_MS };
+    return { ...e, important: true, longTerm: true, compressed: false, expiresAt: now + TIMING.longDays * DAY_MS };
   });
   return n;
 }
@@ -372,7 +413,7 @@ export function markImportantByTopic(memory, { who = '', what = '' } = {}, now =
     if (who && e.who && e.who !== who) return e;
     if (!sameTopic(text, e.what, { minSim: sim })) return e;
     n += 1;
-    return { ...e, important: true, longTerm: true, compressed: false, expiresAt: now + LONG_DAYS * DAY_MS };
+    return { ...e, important: true, longTerm: true, compressed: false, expiresAt: now + TIMING.longDays * DAY_MS };
   });
   return n;
 }
@@ -407,11 +448,24 @@ export function addEpisode(memory, episode, now = Date.now()) {
     at: now,
     lastRecall: now,
     // 完整期到什么时候结束 —— 到期才压扁，不是一存进来就开始老
-    expiresAt: now + FULL_DAYS * DAY_MS,
+    expiresAt: now + TIMING.fullDays * DAY_MS,
+    // 曲线模式用：上次强化后的记忆率 + 从什么时候算
+    decayR: 1,
+    decayAnchor: now,
     consecutiveDays: 1,
     longTerm: false,
     ...episode,
   };
+  // 同一条不要记两遍：
+  //   · 同 id（多进程合并 / 重放 / 重复 save 时最容易撞）
+  //   · 同人同话且 10 秒内（同一条消息被 observe 两次，时间戳差几毫秒）
+  // 只挡"明显是同一条"，不按内容去重——她可以真的听过两遍相似的话。
+  const dup = (memory.episodes ?? []).find((old) => old
+    && ((e.id && old.id === e.id)
+      || (String(old.who ?? '') === String(e.who ?? '')
+        && String(old.what ?? '') === String(e.what ?? '')
+        && Math.abs(Number(old.at ?? 0) - Number(e.at ?? 0)) <= 10_000)));
+  if (dup) return dup;
   memory.episodes.push(e);
   return e;
 }
@@ -506,7 +560,7 @@ export function recall(item, now = Date.now()) {
     : (item.consecutiveDays ?? 0) + 1;
 
   if (item.longTerm) {
-    return { ...item, lastRecall: now, consecutiveDays, expiresAt: now + LONG_DAYS * DAY_MS };
+    return { ...item, lastRecall: now, consecutiveDays, expiresAt: now + TIMING.longDays * DAY_MS, decayR: 1, decayAnchor: now };
   }
 
   if (item.compressed) {
@@ -522,8 +576,10 @@ export function recall(item, now = Date.now()) {
       expiresAt: base + gain * DAY_MS,
       lastGainDays: gain,
       recallCount: n + 1,
+      decayR: 1,
+      decayAnchor: now,
       // 连续提够 15 天 → 升级长期
-      ...(consecutiveDays >= PROMOTE_DAYS ? { longTerm: true, compressed: false, expiresAt: now + LONG_DAYS * DAY_MS } : {}),
+      ...(consecutiveDays >= PROMOTE_DAYS ? { longTerm: true, compressed: false, expiresAt: now + TIMING.longDays * DAY_MS } : {}),
     };
   }
 
@@ -535,7 +591,9 @@ export function recall(item, now = Date.now()) {
     consecutiveDays,
     longTerm,
     compressed: false,
-    expiresAt: longTerm ? now + LONG_DAYS * DAY_MS : now + FULL_DAYS * DAY_MS,
+    expiresAt: longTerm ? now + TIMING.longDays * DAY_MS : now + TIMING.fullDays * DAY_MS,
+    decayR: 1,
+    decayAnchor: now,
   };
 }
 
@@ -555,7 +613,7 @@ function compressGroup(list, now) {
     lastRecall: first.lastRecall ?? first.at ?? now,
     compressed: true,
     cardedAt: now,
-    expiresAt: now + CARD_DAYS * DAY_MS, // 卡片从压扁这一刻起算 2 年
+    expiresAt: now + TIMING.cardDays * DAY_MS, // 卡片从压扁这一刻起算（默认 2 年，10 年档是 10 年）
     consecutiveDays: first.consecutiveDays ?? 1,
     longTerm: false,
     who,
@@ -585,8 +643,10 @@ function isPermanent(item) {
  * @param {(item, reason)=>void} [opts.onArchive]
  */
 export function settle(memory, now = Date.now(), opts = {}) {
-  const fullDays = Number.isFinite(opts.compressDays) ? opts.compressDays : FULL_DAYS;
-  const cardDays = Number.isFinite(opts.forgetDays) ? opts.forgetDays : CARD_DAYS;
+  // 曲线模式：按"寿命锚点"平滑降级（10 年档默认 2 年半衰 / 10 年墓地）
+  if (opts.curve) return settleCurve(memory, now, opts);
+  const fullDays = Number.isFinite(opts.compressDays) ? opts.compressDays : TIMING.fullDays;
+  const cardDays = Number.isFinite(opts.forgetDays) ? opts.forgetDays : TIMING.cardDays;
   const onArchive = typeof opts.onArchive === 'function' ? opts.onArchive : null;
   const archive = (item, reason) => { if (onArchive) onArchive(item, reason); };
 
@@ -599,9 +659,10 @@ export function settle(memory, now = Date.now(), opts = {}) {
     switch (item?.kind) {
       case 'fact': return TTL_DAYS.fact;
       case 'taste': return TTL_DAYS.taste;
-      case 'impression': return TTL_DAYS.impression;
-      case 'episode': return TTL_DAYS.episode;
-      case 'card': return TTL_DAYS.card;
+      // 其它一律跟运行时 cardDays 走：10 年档就是 10 年，不再写死 730
+      case 'impression': return cardDays;
+      case 'episode': return cardDays;
+      case 'card': return cardDays;
       default: return cardDays;
     }
   };
@@ -689,6 +750,100 @@ export function settle(memory, now = Date.now(), opts = {}) {
   return memory;
 }
 
+/**
+ * 曲线模式结算（10 年档）：不按"过期时间"一刀切，按 R(t) 平滑降级。
+ *
+ *   R ≥ 0.5  本体（原文）
+ *   R ≥ 0.3  概要（同人同天合一条）
+ *   R ≥ 0.22 关键词（正文截到 30 字）
+ *   R < 0.22 墓地
+ *
+ * 每条经历用 {decayR, decayAnchor} 记"上次强化后的 R"和"从什么时候算"；
+ * 没这两个字段的老数据按 r=1、anchor=lastRecall||at 反推，不会一上来就团灭。
+ */
+function settleCurve(memory, now, opts = {}) {
+  const curve = fitCurve({
+    halfLifeDays: Number.isFinite(opts.halfLifeDays) ? opts.halfLifeDays : opts.curve?.halfLifeDays,
+    graveDays: Number.isFinite(opts.graveDays) ? opts.graveDays : opts.curve?.graveDays,
+  });
+  const onArchive = typeof opts.onArchive === 'function' ? opts.onArchive : null;
+  const archive = (item, reason) => { if (onArchive) onArchive(item, reason); };
+  const graceDays = Number.isFinite(opts.curveGraceDays) ? opts.curveGraceDays
+    : (Number.isFinite(opts.graceDays) ? opts.graceDays : 14);
+  const keep = [];
+  const groups = new Map();
+  const ageR = (item) => {
+    const anchor = Number(item?.decayAnchor ?? item?.lastRecall ?? item?.at ?? now);
+    const r0 = Number.isFinite(Number(item?.decayR)) ? Math.max(0, Math.min(1, Number(item.decayR))) : 1;
+    return Math.max(0, Math.min(1, r0 - (1 - retentionWithGrace((now - anchor) / 60000, curve, graceDays))));
+  };
+
+  for (const e of memory.episodes ?? []) {
+    if (!e) continue;
+    if (isPermanent(e) || e.longTerm) { keep.push(e); continue; }
+    const R = ageR(e);
+    const tier = curveTier(R);
+    if (tier >= 3) {
+      memory.forgotten = memory.forgotten ?? [];
+      memory.forgotten.push(e);
+      if (memory.forgotten.length > 500) memory.forgotten = memory.forgotten.slice(-500);
+      archive(e, 'forgotten');
+      continue;
+    }
+    if (tier === 2) {
+      const text = String(e.what ?? '');
+      const next = {
+        ...e,
+        what: text.slice(0, 30),
+        compressed: true,
+        keywords: true,
+        decayR: 0.3,       // 从"关键词档"的起点继续衰减
+        decayAnchor: now,
+      };
+      if (text.length > 30) archive(e, 'keywords');
+      keep.push(next);
+      continue;
+    }
+    if (tier === 1) {
+      if (e.compressed) { keep.push(e); continue; }
+      const day = new Date(Number(e.at) || now).toISOString().slice(0, 10);
+      const key = `${e.who ?? ''}|${day}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(e);
+      continue;
+    }
+    keep.push(e);
+  }
+
+  for (const list of groups.values()) {
+    const g = compressGroup(list, now);
+    g.compressed = true;
+    g.keywords = false;
+    g.decayR = 0.5;          // 概要档起点，之后按曲线继续掉
+    g.decayAnchor = now;
+    keep.push(g);
+    for (const it of list) archive(it, 'compressed');
+  }
+  memory.episodes = keep;
+
+  // 人物印象也走曲线：R 低于墓地阈值才真的清
+  if (memory.impressions && typeof memory.impressions === 'object') {
+    const kept = {};
+    for (const [who, im] of Object.entries(memory.impressions)) {
+      const R = retentionWithGrace((now - Number(im?.lastAt ?? now)) / 60000, curve, graceDays);
+      if (R < 0.22) {
+        memory.forgotten = memory.forgotten ?? [];
+        memory.forgotten.push({ who, kind: 'impression', ...im });
+        archive({ who, kind: 'impression', ...im }, 'forgotten');
+      } else {
+        kept[who] = im;
+      }
+    }
+    memory.impressions = kept;
+  }
+  return memory;
+}
+
 /** 检索命中的经历算「被想起来」——记忆靠被想起活着 */
 export function touchByIds(memory, ids = [], now = Date.now()) {
   const set = new Set(ids.filter(Boolean));
@@ -706,18 +861,30 @@ export function touchByIds(memory, ids = [], now = Date.now()) {
  * 四路线索检索 —— 只取相关的，定长。
  * 人脑不是扫描记忆的，记忆是被线索勾出来的。
  */
-export function retrieve(cue, memory, { budget = RETRIEVE_BUDGET_CHARS, now = Date.now() } = {}) {
+export function retrieve(cue, memory, { budget = RETRIEVE_BUDGET_CHARS, maxItems = RETRIEVE_MAX_ITEMS, now = Date.now() } = {}) {
   const out = [];
   const seen = new Set(); // 同一条经历不要在多个通道里重复出现
+  const seenText = new Set(); // 文案归一后也别重复（"嗯。"和"嗯"算同一条）
   let used = 0;
+
+  // 记忆里原样存的是 140 字，但念出来不需要这么长：
+  // 长句会把「想到的」挤满，真正的近况反而看不见。
+  const clip = (s, n = 64) => {
+    const t = String(s ?? '').trim();
+    return t.length > n ? t.slice(0, n) + '…' : t;
+  };
+  const norm = (s) => String(s ?? '').toLowerCase().replace(/[\s，。！？、,.!?；;：:"'「」（）()]/g, '');
 
   const push = (text, lane, id) => {
     const t = String(text ?? '').trim();
     if (!t || t.length < 2) return;
+    if (out.length >= maxItems) return; // 条数硬上限：预算之外再挡一层
     if (id && seen.has(id)) return;
     if (out.some((x) => x.text === t)) return; // 同一条别念两遍
+    if (seenText.has(norm(t))) return; // 只差标点的也别念两遍
     if (used + t.length > budget) return;
     if (id) seen.add(id);
+    seenText.add(norm(t));
     out.push({ lane, text: t, id: id ?? null });
     used += t.length;
   };
@@ -739,6 +906,11 @@ export function retrieve(cue, memory, { budget = RETRIEVE_BUDGET_CHARS, now = Da
   if (withCards && Array.isArray(memory.cards) && memory.cards.length) {
     const latest = memory.cards.slice(-2);
     for (const c of latest) push(`（之前）${c.text}`, 'card', c.id);
+  }
+
+  // ⓪ 档案：10 年窗口外、这次索引命中的旧经历（只读，不占常驻内存）
+  for (const e of (memory.episodes ?? []).filter((x) => x?._archive).slice(0, 3)) {
+    push(clip(e.what), 'archive', e.id);
   }
 
   // ⓪ 伞：结构层，最先给位置（"我上过学""他是我熟人"是介绍自己的话）
@@ -769,7 +941,7 @@ export function retrieve(cue, memory, { budget = RETRIEVE_BUDGET_CHARS, now = Da
     }
     const mine = memory.episodes.filter((e) => e.who === who).slice(-3);
     for (const e of mine) {
-      push(`${who}说过「${e.what}」${e.feel ? `，我当时${e.feel}` : ''}`, 'person', e.id);
+      push(`${who}说过「${clip(e.what)}」${e.feel ? `，我当时${e.feel}` : ''}`, 'person', e.id);
     }
   }
 
@@ -797,14 +969,14 @@ export function retrieve(cue, memory, { budget = RETRIEVE_BUDGET_CHARS, now = Da
       .sort((a, b) => (b.score - a.score) || (Number(b.e.at) || 0) - (Number(a.e.at) || 0))
       .slice(0, 2);
     for (const { e } of related) {
-      push(`（相关）${e.what}${e.feel ? `（${e.feel}）` : ''}`, 'episode-keyword', e.id);
+      push(`（相关）${clip(e.what)}${e.feel ? `（${e.feel}）` : ''}`, 'episode-keyword', e.id);
     }
   }
 
   // ③ 情绪：同情绪的旧事
   if (mood) {
     const same = memory.episodes.filter((e) => e.mood === mood).slice(-2);
-    for (const e of same) push(`上次也这样：${e.what}`, 'mood', e.id);
+    for (const e of same) push(`上次也这样：${clip(e.what)}`, 'mood', e.id);
   }
 
   // ④ 最近：近 7 天情绪最重的三件
@@ -814,7 +986,7 @@ export function retrieve(cue, memory, { budget = RETRIEVE_BUDGET_CHARS, now = Da
     .slice()
     .sort((a, b) => Math.abs(b.emotion ?? 0) - Math.abs(a.emotion ?? 0))
     .slice(0, 3);
-  for (const e of recent) push(`${e.what}${e.feel ? `（${e.feel}）` : ''}`, 'recent', e.id);
+  for (const e of recent) push(`${clip(e.what)}${e.feel ? `（${e.feel}）` : ''}`, 'recent', e.id);
 
   // ⑤ 权重：迁移时带了 importance/weight 的旧事，不该因为「不是最近」就永远沉底
   const heavy = memory.episodes
@@ -822,7 +994,7 @@ export function retrieve(cue, memory, { budget = RETRIEVE_BUDGET_CHARS, now = Da
     .slice()
     .sort((a, b) => Number(b.weight ?? 0) - Number(a.weight ?? 0))
     .slice(0, 2);
-  for (const e of heavy) push(`${e.what}${e.feel ? `（${e.feel}）` : ''}`, 'weight', e.id);
+  for (const e of heavy) push(`${clip(e.what)}${e.feel ? `（${e.feel}）` : ''}`, 'weight', e.id);
 
   return { items: out, chars: used, text: out.map((x) => x.text).join('\n') };
 }

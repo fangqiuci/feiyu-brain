@@ -1,4 +1,4 @@
-﻿# 接安顺「大肥鱼」桌面版
+# 接安顺「大肥鱼」桌面版
 
 > 基于他们给的 `大肥鱼-除模型外清点.md` + `大肥鱼-除模型-代码.zip` 实际读过代码后的结论。
 
@@ -39,7 +39,7 @@ maxTokens 256
 // data/profiles/work/package.json
 {
   "dependencies": {
-    "feiyu-brain": "file:./feiyu-brain-3.1.10.tgz"
+    "feiyu-brain": "file:./feiyu-brain-<版本>.tgz"
   },
   "dsh": {
     "profile": {
@@ -56,7 +56,7 @@ maxTokens 256
 ```
 
 **把 tgz 放到 `profiles/work/` 下，重启。**
-她的模型立刻多出 21 个 `feiyu_*` 工具（记忆、情绪、思维、计划、星图）。
+她的模型立刻多出 22 个 `feiyu_*` 工具（kernel；full 模式 23 个：记忆、情绪、思维、计划、星图）。
 
 **配置建议：**
 

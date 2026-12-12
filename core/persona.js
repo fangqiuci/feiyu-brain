@@ -11,6 +11,20 @@ export const WEIGHT_STEP = 0.01;      // 每次 ±0.01：100 次才显著 = "不
 export const DAILY_DECAY = 0.9975;
 export const SHED_THRESHOLD = 0.15;   // 低于此值沉进 formerSelves
 
+/**
+ * 第一次蜕皮：7~14 天之间开始。
+ * 每条鱼按 id 定一个固定的日子（7..14），到那天后的第一次结算，
+ * 把最弱的一条非身份命题蜕成「我以前……」，让她早期就有一个"变化"的节点。
+ * 之后就回到正常慢衰减（DAILY_DECAY），不会两周换一次人。
+ */
+export const FIRST_SHED_MIN_DAYS = 7;
+export const FIRST_SHED_MAX_DAYS = 14;
+export function firstShedDayFor(id = '') {
+  let h = 0;
+  for (const ch of String(id)) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return FIRST_SHED_MIN_DAYS + (h % (FIRST_SHED_MAX_DAYS - FIRST_SHED_MIN_DAYS + 1));
+}
+
 const BRIEF_MAX_CHARS = 300;
 
 /** 先"我是谁"，再"我什么性格"，再"我偏好什么"，最后才是"我不能做什么"。
@@ -319,11 +333,12 @@ export function recentShift(moves, units, { days = 7, at = 0, threshold = 0.02 }
  *
  * 不是删除，是降级。她记得自己以前什么样，但已经不是那样了。
  */
-export function shed(units, { threshold = SHED_THRESHOLD, at = 0 } = {}) {
+export function shed(units, { threshold = SHED_THRESHOLD, at = 0, allowKinds = null } = {}) {
   const kept = [];
   const fallen = [];
   for (const u of units) {
-    if (u.kind !== 'identity' && u.weight < threshold) {
+    const allowed = !allowKinds || allowKinds.includes(u.kind);
+    if (allowed && u.kind !== 'identity' && u.weight < threshold) {
       fallen.push({
         id: u.id,
         text: u.text,

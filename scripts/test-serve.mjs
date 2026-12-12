@@ -1,4 +1,4 @@
-// 边车 31 条路由，每条至少打一次。
+// 边车每条注册路由至少打一次；跑完用例后再核对覆盖，漏一条就失败。
 //
 //   node scripts/test-serve.mjs
 
@@ -10,7 +10,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'feiyu-serve-test-'));
 process.env.FEIYU_DATA_DIR = tmp;
 
 const brain = await import('../index.js');
-const { serve } = await import('../lib/serve.mjs');
+const { serve, ROUTE_LIST } = await import('../lib/serve.mjs');
 const { registerCapability, unregisterCapability } = await import('../lib/capabilities.mjs');
 
 const CARD = '你是阿鱼，一条住在电脑里的鱼。\n## 性格\n- 我嘴硬。\n## 偏好\n- 动物=0.8';
@@ -25,12 +25,16 @@ const t = async (name, fn) => {
   try { await fn(); pass += 1; console.log('  ✔ ' + name); } catch (e) { fails.push(name + ': ' + e.message); console.log('  ✘ ' + name + '\n      ' + e.message); }
 };
 
+// 记录真实打到过哪些路由，最后跟 ROUTE_LIST 对账（漏测 = 失败）。
+const hitRoutes = new Set();
 const get = async (p) => {
+  hitRoutes.add('GET ' + p.split('?')[0]);
   const r = await fetch(base + p);
   const ct = r.headers.get('content-type') || '';
   return { status: r.status, ct, body: ct.includes('json') ? await r.json() : await r.text() };
 };
 const post = async (p, body) => {
+  hitRoutes.add('POST ' + p.split('?')[0]);
   const r = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   return { status: r.status, body: await r.json() };
 };
@@ -154,6 +158,37 @@ await t('GET /adapters（模型清单）', async () => {
   const r = await get('/adapters');
   if (!Array.isArray(r.body?.providers) || r.body.providers.length < 6) throw new Error('适配器清单不对');
 });
+await t('GET /expression（PAD → 脸/声音）', async () => {
+  const r = await get('/expression?id=default&provider=live2d');
+  if (r.status !== 200 || !r.body?.hint?.face || !r.body?.output) throw new Error('没有语义层：' + JSON.stringify(r.body).slice(0, 120));
+  const out = await get('/expression?id=default&provider=made-up');
+  if (out.status !== 200 || !out.body?.output) throw new Error('不认识的 provider 没有退回默认映射');
+  const bad = await get('/expression?id=default&map=not-json');
+  if (bad.body?.ok !== false) throw new Error('坏 map 没被拒');
+});
+await t('GET /expression/providers', async () => {
+  const r = await get('/expression/providers');
+  const list = r.body?.providers ?? r.body;
+  if (!Array.isArray(list) || list.length < 7) throw new Error('provider 清单不全：' + JSON.stringify(r.body).slice(0, 120));
+});
+await t('POST /chat（没配模型时给能照做的报错，不是 500）', async () => {
+  const r = await post('/chat', { id: 'default', text: 'hi', baseUrl: 'http://127.0.0.1:9/v1', timeoutMs: 1500 });
+  if (r.status >= 500) throw new Error('还是 500：' + JSON.stringify(r.body).slice(0, 120));
+  if (r.body?.ok !== false || r.body?.code !== 'E_CHAT') throw new Error('没有 E_CHAT：' + JSON.stringify(r.body).slice(0, 120));
+  if (!/provider|apiKey/.test(String(r.body?.text ?? ''))) throw new Error('提示没说清怎么修：' + r.body?.text);
+});
+await t('POST /chat（空 body 直接 E_ARGS，不卡网络超时）', async () => {
+  const r = await post('/chat', {});
+  if (r.status >= 500) throw new Error('500：' + r.status);
+  if (r.body?.ok !== false || r.body?.code !== 'E_ARGS') throw new Error('没有 E_ARGS：' + JSON.stringify(r.body).slice(0, 120));
+  if (!/text|messages/.test(String(r.body?.text ?? ''))) throw new Error('提示没说清要什么：' + r.body?.text);
+});
+
+await t('POST /act now', async () => {
+  const r = await post('/act', { id: 'default', action: 'now' });
+  if (typeof r.body?.ok !== 'boolean') throw new Error('没有 ok/text：' + JSON.stringify(r.body).slice(0, 120));
+  if (!r.body.text) throw new Error('没给说法');
+});
 await t('POST /trial', async () => { const r = await post('/trial', { id: 'default', kind: 'video', app: 'douyin', ok: true }); if (!r.body?.ok) throw new Error('失败'); });
 await t('POST /intent', async () => { const r = await post('/intent', { id: 'default', who: '阿肥', text: '在吗' }); if (!r.body || typeof r.body !== 'object') throw new Error('空'); });
 await t('POST /plan start（用宿主 steps）', async () => {
@@ -176,12 +211,31 @@ await t('POST /plan next', async () => {
   if (!r.body?.step && !r.body?.done) throw new Error('next 既没给步骤也没说完成');
 });
 
+await t('POST /role（只换人格，不动记忆）', async () => {
+  const r = await post('/role', { id: 'default', cardText: '你是阿鱼二号，一条嘴更硬的鱼。\n## 性格\n- 我嘴硬。', cardName: '阿鱼二号' });
+  if (!r.body?.ok) throw new Error('换卡失败：' + JSON.stringify(r.body).slice(0, 120));
+  const w = await post('/wake', { id: 'default', text: '在吗' });
+  if (!w.body?.text) throw new Error('换卡后唤醒空了');
+  const empty = await post('/role', { id: 'default', cardText: '  ' });
+  if (empty.body?.ok !== false) throw new Error('空卡没被拒');
+});
+
 try { unregisterCapability('douyin'); } catch { /* 无所谓 */ }
 await new Promise((r) => setTimeout(r, 60));
 s.close?.();
 
+// 对账：注册了却没打到的路由 = 漏测。只有 /chat 例外——它要真模型，本地不打。
+const NEEDS_MODEL = new Set(['POST /chat']);
+const missing = ROUTE_LIST.filter((route) => !hitRoutes.has(route));
+for (const route of missing) {
+  if (NEEDS_MODEL.has(route)) continue;
+  fails.push(`${route} 注册了但没测到`);
+}
+const covered = ROUTE_LIST.length - missing.length;
+
 console.log(`\n${'─'.repeat(40)}`);
 console.log(`通过 ${pass} 项，失败 ${fails.length} 项`);
 if (fails.length) { fails.forEach((f) => console.log('  ✘ ' + f)); process.exit(1); }
-console.log('边车 31 条路由可用 ✔（30 协议 + 面板）');
+console.log(`边车 ${ROUTE_LIST.length} 条路由：本地实测 ${covered} 条 ✔`
+  + (missing.length ? `（${missing.join('、')} 要真模型，未本地打）` : ''));
 process.exit(0);

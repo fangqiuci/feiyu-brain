@@ -147,7 +147,7 @@ await ta('feiyu_tick 能结算', async () => {
   if (!r.text.includes('结算完成')) throw new Error(r.text);
 });
 
-await ta('没有角色卡时给的是人话，不是堆栈', async () => {
+await ta('没有角色卡（autoBirth 关）：给的是人话，不是堆栈', async () => {
   // 独立进程：同进程里前面的 apply 已经切过 dataDir，store 不会中途搬家
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'feiyu-nocard-'));
   const modUrl = 'file:///' + path.join(process.cwd(), 'lib', 'dsh-plugin.mjs').replace(/\\/g, '/');
@@ -155,7 +155,7 @@ await ta('没有角色卡时给的是人话，不是堆栈', async () => {
     try {
       const mod = await import(${JSON.stringify(modUrl)});
       const tools = [];
-      mod.apply({ tools: { register: (x) => tools.push(x) }, logger: {} }, { brainId: 'nocard', dataDir: ${JSON.stringify(empty)}, roleDir: ${JSON.stringify(path.join(empty, 'roles'))} });
+      mod.apply({ tools: { register: (x) => tools.push(x) }, logger: {} }, { brainId: 'nocard', dataDir: ${JSON.stringify(empty)}, roleDir: ${JSON.stringify(path.join(empty, 'roles'))}, autoBirth: false });
       const st = tools.find((x) => x.name === 'feiyu_status');
       const out = await st.execute({});
       console.log(JSON.stringify({ ok: out.ok, text: out.text }));
@@ -172,10 +172,107 @@ await ta('没有角色卡时给的是人话，不是堆栈', async () => {
   const line = raw.trim().split('\n').filter(Boolean).pop() ?? '{}';
   const out = JSON.parse(line);
   if (out.ok === 'THROW') throw new Error('抛异常了：' + out.text);
-  // status 是只读的：没有角色卡时给引导，不替用户出生默认卡。
-  // 默认卡只由 feiyu_init（不传 cardText）或 ensureBrain 显式路径生成。
+  // autoBirth:false 时 status 仍是只读的：给引导，不替用户出生默认卡。
   if (out.ok !== false) throw new Error('status 不该替用户出生：' + JSON.stringify(out).slice(0, 160));
   if (!/角色卡|人设/.test(out.text)) throw new Error(`没有给角色卡引导：${out.text}`);
+});
+
+await ta('新装用户（autoBirth 默认开）：第一次 status 就出生默认卡', async () => {
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'feiyu-autobirth-'));
+  const modUrl = 'file:///' + path.join(process.cwd(), 'lib', 'dsh-plugin.mjs').replace(/\\/g, '/');
+  const code = `
+    try {
+      const mod = await import(${JSON.stringify(modUrl)});
+      const tools = [];
+      mod.apply({ tools: { register: (x) => tools.push(x) }, logger: {} }, { brainId: 'newfish', dataDir: ${JSON.stringify(empty)}, roleDir: ${JSON.stringify(path.join(empty, 'roles'))} });
+      const st = tools.find((x) => x.name === 'feiyu_status');
+      const out = await st.execute({});
+      console.log(JSON.stringify({ ok: out.ok, text: String(out.text ?? '').slice(0, 200) }));
+    } catch (e) {
+      console.log(JSON.stringify({ ok: 'THROW', text: e.message }));
+    }
+  `;
+  let raw = '';
+  try {
+    raw = execFileSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8' });
+  } catch (e) {
+    raw = String(e.stdout ?? '') + String(e.stderr ?? '');
+  }
+  const line = raw.trim().split('\n').filter(Boolean).pop() ?? '{}';
+  const out = JSON.parse(line);
+  if (out.ok === 'THROW') throw new Error('抛异常了：' + out.text);
+  if (out.ok !== true) throw new Error('没有自动出生：' + JSON.stringify(out).slice(0, 200));
+  if (!/人设卡/.test(out.text)) throw new Error('出生了但状态不对：' + out.text);
+  if (!fs.existsSync(path.join(empty, 'brains', 'newfish', 'brain.json'))) throw new Error('没落盘');
+});
+
+await ta('新装用户先说了话：默认卡出生后，第一次 init 带卡能直接换掉', async () => {
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'feiyu-replace-'));
+  const modUrl = 'file:///' + path.join(process.cwd(), 'lib', 'dsh-plugin.mjs').replace(/\\/g, '/');
+  const code = `
+    try {
+      const mod = await import(${JSON.stringify(modUrl)});
+      const tools = [];
+      mod.apply({ tools: { register: (x) => tools.push(x) }, logger: {} }, { brainId: 'fresh', dataDir: ${JSON.stringify(empty)}, roleDir: ${JSON.stringify(path.join(empty, 'roles'))} });
+      const by = (n) => tools.find((x) => x.name === n);
+      const born = await by('feiyu_status').execute({});
+      const init = await by('feiyu_init').execute({ cardText: '你是阿铁，一条住机箱里的鱼。\\n## 性格\\n- 我嘴硬。', cardName: '阿铁' });
+      const after = await by('feiyu_status').execute({});
+      console.log(JSON.stringify({ born: born.ok, init, afterText: String(after.text ?? '').slice(0, 120) }));
+    } catch (e) {
+      console.log(JSON.stringify({ ok: 'THROW', text: e.message }));
+    }
+  `;
+  let raw = '';
+  try {
+    raw = execFileSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8' });
+  } catch (e) {
+    raw = String(e.stdout ?? '') + String(e.stderr ?? '');
+  }
+  const line = raw.trim().split('\n').filter(Boolean).pop() ?? '{}';
+  const out = JSON.parse(line);
+  if (out.ok === 'THROW') throw new Error('抛异常了：' + out.text);
+  if (out.init?.ok !== true) throw new Error('init 没换成卡：' + JSON.stringify(out.init).slice(0, 160));
+  if (out.init?.replaced !== true) throw new Error('应该标记 replaced：' + JSON.stringify(out.init).slice(0, 160));
+  if (!/阿铁/.test(out.afterText)) throw new Error('状态里没换成新卡：' + out.afterText);
+});
+
+await ta('桌面宿主没有 sender 时，记忆归到「主人」而不是无主', async () => {
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'feiyu-owner-'));
+  const modUrl = 'file:///' + path.join(process.cwd(), 'lib', 'dsh-plugin.mjs').replace(/\\/g, '/');
+  const code = `
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const mod = await import(${JSON.stringify(modUrl)});
+    const handlers = new Map();
+    const ctx = {
+      tools: { register: () => {} },
+      logger: { info: () => {}, warn: () => {} },
+      systemPrompt: { context: () => {} },
+      on: (name, fn) => { if (!handlers.has(name)) handlers.set(name, []); handlers.get(name).push(fn); },
+    };
+    mod.apply(ctx, { brainId: 'owner', dataDir: ${JSON.stringify(empty)}, roleDir: ${JSON.stringify(path.join(empty, 'roles'))} });
+    // 先出生（autoBirth 默认开）
+    const st = await import(${JSON.stringify(modUrl)});
+    st.ensureBrain('owner');
+    for (const fn of handlers.get('agent/inbox/inserted') ?? []) {
+      fn({ agent: 'a1', message: { id: 'm1', source: { kind: 'user' }, content: '今天有点累' } });
+    }
+    await new Promise((r) => setTimeout(r, 400));
+    const brain = JSON.parse(fs.readFileSync(path.join(${JSON.stringify(empty)}, 'brains', 'owner', 'brain.json'), 'utf8'));
+    const recent = brain.memory?.recent ?? [];
+    console.log(JSON.stringify({ who: recent[recent.length - 1]?.who ?? '', what: recent[recent.length - 1]?.what ?? '' }));
+  `;
+  let raw = '';
+  try {
+    raw = execFileSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8' });
+  } catch (e) {
+    raw = String(e.stdout ?? '') + String(e.stderr ?? '');
+  }
+  const line = raw.trim().split('\n').filter(Boolean).pop() ?? '{}';
+  const out = JSON.parse(line);
+  if (out.who !== '主人') throw new Error('who 没兜底：' + JSON.stringify(out));
+  if (!out.what.includes('今')) throw new Error('没记下内容：' + JSON.stringify(out));
 });
 
 await ta('feiyu_feel 能产出感受（词表空时是"说不清"）', async () => {
@@ -351,6 +448,10 @@ await ta('情绪词能从工具学 / 归纳 / 内部心情', async () => {
   if (!i.ok || !i.induced) throw new Error('没归纳：' + JSON.stringify(i).slice(0, 100));
   const n = await byName.feiyu_emotion.execute({ id: 'dsh', action: 'internal' });
   if (!n.text) throw new Error('内部心情空');
+  // E1~E4：没有触发事件时不假装成立，要说清楚缺哪条
+  const c = await byName.feiyu_emotion.execute({ id: 'dsh', action: 'check' });
+  if (typeof c.ok !== 'boolean' || !Array.isArray(c.missing)) throw new Error('check 没给出 E1~E4：' + JSON.stringify(c).slice(0, 120));
+  if (!c.text) throw new Error('check 没有说话');
 });
 
 await ta('没人设卡也能在对话里出生', async () => {

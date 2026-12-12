@@ -12,7 +12,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 
 import { birthFromCard, lintCard, TRAIT_LEXICON } from './core/extract.js';
-import { brief, decay, evolve, shed, weightReport, shellSummary, recentShift, speechProfile } from './core/persona.js';
+import { brief, decay, evolve, shed, weightReport, shellSummary, recentShift, speechProfile, firstShedDayFor } from './core/persona.js';
 import { styleVector, flowLevel, flowName, hashTraits, mulberry32 } from './core/derive.js';
 import { createBody, chooseBody, bodyLine, canDo, hasCapability, CAPABILITY, BODY_KINDS, BODY_PROFILES, recordAction } from './core/body.js';
 import { moodResidue } from './core/clock.js';
@@ -31,7 +31,9 @@ import { effectiveTaste as appEffectiveTaste } from './core/apps.js';
 import { expectSomething, fulfillSomething, settleExpectations, pendingExpectations, unmetExpectations, expectationLine, expectationMood } from './core/expectation.js';
 import { openThread, closeThread, decayThreads, topThreads, threadLine, pickReasonToSpeak } from './core/threads.js';
 import { emptyHormones, decayHormones, occAppraise, pushHormones, hormonesToPad, tagsFrom, configureHormones, HORMONES } from './core/hormone.js';
-import { emptyMemory, addEpisode, addImagination, recall, settle, retrieve, touchByIds, distillGists, distillUmbrellas, nameFaded, detectRepeat, markImportant, markImportantByTopic, isRepeatNoise, textSimilarity, IMPORTANT_REPEAT, IMPORTANT_WINDOW_DAYS } from './core/memory.js';
+import * as expression from './core/expression.js';
+import { queryArchive } from './core/archive-index.js';
+import { emptyMemory, addEpisode, addImagination, recall, settle, retrieve, touchByIds, distillGists, distillUmbrellas, nameFaded, detectRepeat, markImportant, markImportantByTopic, isRepeatNoise, textSimilarity, IMPORTANT_REPEAT, IMPORTANT_WINDOW_DAYS, setMemoryTiming, memoryTiming } from './core/memory.js';
 import { addBond, bondDelta, bondOf, bondLine, decayBonds, bondSensitivity, markBondAbsent, clearBondAbsent, bondAbsentOf, ABSENT_MIN_TIER, BOND_TIERS, BOND_MAX } from './core/bond.js';
 import { learnConcept, conceptOf, conceptAnswer, conceptsIn, makeQuestion } from './core/concept.js';
 import { composeNarrative, narrativeChanged, NARRATIVE_MAX } from './core/self.js';
@@ -68,6 +70,8 @@ import {
   scopePhrase,
 } from './core/thinking.js';
 import { heardPhrase, buildNodes, renderHtml, isDestroyedGlobal, markDestroyedGlobal, takeUseToken, peekUseTokens } from './lib/starmap.mjs';
+import { ingestObservation, writeClaim, setMemoryV2, disableMemoryV2, dropMemoryV2, memoryV2Status, assembleMemoryContext, memoryV2Enabled, memoryV2Mode } from './core/memory-v2.js';
+import { searchMemoryV2 } from './core/memory-v2-index.js';
 import { sidebarHtml } from './lib/panel.mjs';
 import { chooseRetort, recordRetortOutcome } from './core/retort.js';
 import { assessSeverity, fileGrievance, noteApology, forgive as forgivePerson, grudgeLevel, grudgeMoodOffset, grudgesOf, questionsOf, answerQuestion, inboxOf, answerInbox } from './core/grievance.js';
@@ -97,8 +101,11 @@ const cache = new Map();
 let shadowMode = false;        // 影子模式：算但不写人设，全记进 shadow.jsonl
 let ttlPolicy = 'hard';        // hard | summarize | archive | off
 let moodPolicy = 'brain';      // 情绪双源：brain（脑说了算）| host（宿主说了算）| blend（各一半）
-let compressDays = 21;         // 完整期：21 天没人提 → 压成卡片
-let forgetDays = 730;          // 卡片期：2 年没人提 → 遗忘
+let compressDays = 90;          // 完整期：90 天没人提 → 压成卡片（10 年档）
+let forgetDays = 3650;          // 卡片期：10 年没人提 → 遗忘（10 年档）
+let curveHalfLifeDays = 166;    // 曲线模式：14 天保鲜 + 166 天半衰 = 第 180 天转摘要（半年）
+let curveGraveDays = 3650;      // 曲线模式：10 年进墓地
+let curveGraceDays = 14;        // 曲线模式：前 14 天 R=1，第 15 天开始衰减
 let briefChars = 300;
 let briefRules = 0.25;   // 规章在 brief 里的配额；0 = 一条都不要          // 「此刻的她」多长；老鱼可以调大
 let maxEpisodes = 5000;        // 脑里最多存多少条，超了最老的压卡片
@@ -134,13 +141,16 @@ function logOnce(msg) {
  *
  * 注：老参数名 ttl / mood 仍然认（配置里两种写法都行）。
  *   configure({ compressDays: 30 })       多少天没人提就压扁
- *   configure({ forgetDays: 90 })         多少天没人提就遗忘
+ *   configure({ forgetDays: 3650 })        多少天没人提就遗忘
+ *   configure({ ttlPolicy: 'curve' })      按曲线平滑降级（10 年档默认）
+ *   configure({ curveHalfLifeDays: 730 })  曲线半衰期（天）
+ *   configure({ curveGraveDays: 3650 })    曲线进墓地（天）
  *   configure({ briefChars: 300 })        「此刻的她」多长（老鱼可以调到 600）
  *   configure({ maxEpisodes: 5000 })      脑里最多存多少条
  */
 export function configure({ id: cfgId = DEFAULT_ID, hormoneMap: hm = null, hormoneHalfLife: hl = null,
   dataDir: d, roleDir: r, shadow, ttl, mood, ttlPolicy: ttlPolicyIn, moodPolicy: moodPolicyIn, briefRules: br,
-  compressDays: cd, forgetDays: fd, briefChars: bc, maxEpisodes: me,
+  compressDays: cd, forgetDays: fd, windowDays: wd, curveHalfLifeDays: ch, curveGraveDays: cg, curveGraceDays: cgd, briefChars: bc, maxEpisodes: me,
   thinkingPolicy: tp,
 } = {}) {
   // 配置里常写 ttlPolicy / moodPolicy，老代码写 ttl / mood —— 两个名字都认
@@ -156,15 +166,28 @@ export function configure({ id: cfgId = DEFAULT_ID, hormoneMap: hm = null, hormo
     saveBrain(b);
     appendAudit(b.id, { kind: 'tune', hormoneMap: hm ?? null, hormoneHalfLife: hl ?? null });
   }
-  if (d) setDataDir(d);
+  if (d) {
+    const beforeDir = dataDir();
+    setDataDir(d);
+    // 换数据目录 = 换了一群鱼：旧缓存里的脑不属于新目录，必须清掉。
+    // 否则同一进程切换 dataDir（测试、宿主多账号）会拿到上一条鱼。
+    if (beforeDir !== dataDir()) cache.clear();
+  }
   if (r) setRoleDir(r);
   if (typeof shadow === 'boolean') shadowMode = shadow;
-  if (ttl && ['hard', 'summarize', 'archive', 'off'].includes(ttl)) ttlPolicy = ttl;
+  if (ttl && ['hard', 'summarize', 'archive', 'curve', 'off'].includes(ttl)) ttlPolicy = ttl;
   if (mood && ['brain', 'host', 'blend'].includes(mood)) moodPolicy = mood;
   if (Number.isFinite(cd) && cd > 0) compressDays = Math.floor(cd);
+  if (Number.isFinite(ch) && ch > 0) curveHalfLifeDays = Math.floor(ch);
+  if (Number.isFinite(cg) && cg > curveHalfLifeDays) curveGraveDays = Math.floor(cg);
+  if (Number.isFinite(cgd) && cgd >= 0) curveGraceDays = Math.floor(cgd);
   if (Number.isFinite(fd) && fd > compressDays) forgetDays = Math.floor(fd);
-  // 经历按年分片：打开时只加载 forgetDays 窗口内的年份（16 年也不会越读越慢）
-  setEpisodeWindow(forgetDays);
+  // 经历按年分片：打开时加载最近 windowDays（默认跟 forgetDays 一致）。
+  // 10 年档 = 3650 天；想省内存可以把 window 调小，代价是老记忆默认想不起来。
+  const win = Number.isFinite(wd) && wd > 0 ? Math.floor(wd) : forgetDays;
+  setEpisodeWindow(win);
+  // 时长常量跟着配置走（以前写死 21/730，想调只能改代码）
+  setMemoryTiming({ fullDays: compressDays, cardDays: forgetDays, longDays: forgetDays });
   if (Number.isFinite(bc) && bc >= 100) briefChars = Math.floor(bc);
   if (br) briefRules = br === 'drop' ? 0 : 0.25;
   if (Number.isFinite(me) && me >= 100) maxEpisodes = Math.floor(me);
@@ -178,6 +201,10 @@ export function runtimeOptions() {
     moodPolicy,
     compressDays,
     forgetDays,
+    // 实际生效的时长（可能被 configure 覆盖）与加载窗口
+    timing: memoryTiming(),
+    curve: { halfLifeDays: curveHalfLifeDays, graveDays: curveGraveDays, graceDays: curveGraceDays },
+    windowDays: episodeWindow(),
     briefChars,
     maxEpisodes,
     thinkingPolicy,
@@ -441,6 +468,41 @@ export function birth({ id = DEFAULT_ID, relation = 'parent', address = '', card
   return brain;
 }
 
+/**
+ * 用年档重算"跟每个人聊过几次"。
+ *
+ * 为什么需要：印象表的 count 只会在 observe 时 +1；一旦它被旧进程的内存覆盖
+ * （或者从别处只补了 who），计数就跟经历对不上——显示成"主人：还不熟（2 次）"，
+ * 实际年档里有 144 条。这里在每次从磁盘加载时按经历重算，只增不减。
+ * @returns {boolean} 是否有变化
+ */
+function reconcileImpressions(brain) {
+  const eps = Array.isArray(brain.memory?.episodes) ? brain.memory.episodes : [];
+  if (!eps.length) return false;
+  const counts = new Map();
+  for (const e of eps) {
+    const who = String(e?.who ?? '').trim();
+    if (!who) continue;
+    const cur = counts.get(who) ?? { count: 0, lastAt: 0 };
+    cur.count += 1;
+    cur.lastAt = Math.max(cur.lastAt, Number(e?.at) || 0);
+    counts.set(who, cur);
+  }
+  if (!counts.size) return false;
+  brain.memory.impressions = brain.memory.impressions ?? {};
+  let changed = false;
+  for (const [who, info] of counts) {
+    const old = brain.memory.impressions[who] ?? {};
+    const count = Math.max(Number(old.count ?? 0), info.count);
+    const lastAt = Math.max(Number(old.lastAt ?? 0), info.lastAt);
+    if (count !== old.count || lastAt !== old.lastAt) {
+      brain.memory.impressions[who] = { ...old, count, lastAt, traits: old.traits ?? [] };
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 /** 取（或按需出生）。 */
 export function ensureBrain(id = DEFAULT_ID) {
   // 空串 = 默认鱼（老存档里默认鱼的 id 是 ''），统一成 DEFAULT_ID 再找
@@ -461,6 +523,8 @@ export function ensureBrain(id = DEFAULT_ID) {
   if (String(brain.id ?? '') !== key) brain.id = key;
   // 老版本存档要补齐形状，否则升级当天她就没法说话
   brain = normalizeBrain(brain);
+  // 从磁盘加载时对一次账：印象次数跟年档对不上就以年档为准（只增不减）。
+  try { reconcileImpressions(brain); } catch { /* 对不上账不影响加载 */ }
   cache.set(key, brain);
   return brain;
 }
@@ -649,9 +713,48 @@ function calendarWakeLines(brain, cue = '', now = nowMs()) {
   return seg;
 }
 
-export const WAKE_SECTIONS = ['persona', 'self', 'elsewhere', 'desire', 'thought', 'hunger', 'voice', 'thinking', 'time', 'today', 'ask', 'emotionAsk', 'wants', 'expect', 'threads', 'relation', 'bond', 'concept', 'flow', 'body', 'mood', 'recent', 'memory', 'exchange', 'search', 'stuck'];
+export const WAKE_SECTIONS = ['persona', 'install', 'self', 'elsewhere', 'desire', 'thought', 'hunger', 'voice', 'thinking', 'time', 'today', 'ask', 'emotionAsk', 'wants', 'expect', 'threads', 'relation', 'bond', 'concept', 'flow', 'body', 'mood', 'recent', 'memory', 'exchange', 'search', 'stuck'];
+
+/**
+ * 唤醒拆两层：**稳定前缀**（人设 + 思维协议，跨轮不变，可缓存）和**易变尾部**
+ * （心情/念头/记忆/时间，每轮都可能变）。
+ *
+ * 为什么拆：宿主如果把整段唤醒塞进 system 开头，每轮一变，前缀缓存全断；
+ * 拆开后宿主可以把 stable 放 system、volatile 放历史尾部（或 user 消息），
+ * 前缀只在换卡/学了新经验时才变。
+ *
+ * @returns {{stable:string, volatile:string}}
+ */
+export const WAKE_STABLE_SECTIONS = ['persona', 'thinking'];
+export function wakeLayers(id = DEFAULT_ID, cue = null, opts = {}) {
+  const budget = Number.isFinite(opts?.budget) ? Number(opts.budget) : 700;
+  const textOf = (v) => (typeof v === 'string' ? v : String(v?.text ?? ''));
+  const stable = textOf(wakeLine(id, cue, { ...opts, budget, sections: WAKE_STABLE_SECTIONS }));
+  const volatile = textOf(wakeLine(id, cue, {
+    ...opts,
+    budget,
+    sections: WAKE_SECTIONS.filter((s) => !WAKE_STABLE_SECTIONS.includes(s)),
+  }));
+  return { stable, volatile };
+}
+
+/**
+ * 滞回窗口：消息没超过 max 轮就完全不动；超过了才一次裁到 keep 轮。
+ * 每轮都滑动窗口会让历史前缀每轮都变，缓存永远命中不了。
+ */
+export function hysteresisWindow(messages, { keep = 8, max = 16 } = {}) {
+  const list = Array.isArray(messages) ? messages : [];
+  const users = list.reduce((n, m) => n + (m && m.role === 'user' ? 1 : 0), 0);
+  if (users <= Math.max(1, max)) return list;
+  let count = 0;
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    if (list[i] && list[i].role === 'user') count += 1;
+    if (count > Math.max(0, keep)) return list.slice(i + 1);
+  }
+  return list;
+}
 /** 预算不够时的砍法：越靠后越先砍。thinking 紧跟身份，且不参与预算裁剪。 */
-const WAKE_PRIORITY = ['persona', 'self', 'elsewhere', 'thinking', 'time', 'today', 'ask', 'emotionAsk', 'desire', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'concept', 'bond', 'memory', 'recent', 'mood', 'flow', 'exchange', 'body', 'search', 'stuck'];
+const WAKE_PRIORITY = ['persona', 'install', 'self', 'elsewhere', 'thinking', 'time', 'today', 'ask', 'emotionAsk', 'desire', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'concept', 'bond', 'memory', 'recent', 'mood', 'flow', 'exchange', 'body', 'search', 'stuck'];
 
 /**
  * 把唤醒拆成两块：身份（人设卡+此刻）和判断（思维层）。
@@ -751,6 +854,16 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
     ? { persona: `【此刻的她】${briefText}` }
     : { persona: '【此刻的她】还没长出像样的性子——多聊几次，或者把卡写具体一点。' };
 
+  // 安装后给 DSH/用户看一次：宿主 profile 调参不在 npm 包里。
+  try {
+    if (want.has('install') && budget >= 300 && !brain.meta?.installNoticeSeen && process.env.FEIYU_NO_INSTALL_NOTICE !== '1') {
+      seg.install = '【安装提示】这是一项可选的 DSH 省 token 设置：限制长会话和大工具输出，不改鱼脑记忆与人格。它不随 npm 包自动生效，需安装助手按 docs/INSTALL-DSH-TOKEN.md 配置；不配不会弄坏鱼，只是省 token 少一半。';
+      brain.meta = brain.meta ?? {};
+      brain.meta.installNoticeSeen = true;
+      scheduleSave(brain);
+    }
+  } catch { /* 提示失败不影响唤醒 */ }
+
   if (wants.length) {
     seg.wants = '【想要的】' + wants.map((w) => `${w.name}（要了 ${w.count} 次${w.why ? `：${w.why}` : ''}）`).join('；');
   }
@@ -773,7 +886,13 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
       .slice(0, 3)
       .map(([app, v]) => {
         const left = String(v?.lastLeft ?? '').replace(/\s+/g, ' ').slice(0, 48);
-        const fav = (v?.favorite ?? []).map(String).filter(Boolean).slice(0, 2).join('/');
+        // favorite 可能是字符串，也可能是 {key/kind/name} 对象；对象直接 String() 会变 [object Object]
+        const fav = (v?.favorite ?? [])
+          .map((x) => (typeof x === 'string' ? x : String(x?.key ?? x?.kind ?? x?.name ?? '')))
+          .map((x) => String(x).trim())
+          .filter(Boolean)
+          .slice(0, 2)
+          .join('/');
         return `${app}：${left || `看过 ${Number(v?.seen ?? 0)} 条`}${fav ? `（爱看 ${fav}）` : ''}`;
       });
     if (rows.length) seg.elsewhere = `【在别处看到的】${rows.join('；')}`.slice(0, 180);
@@ -947,8 +1066,51 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   const shift = recentShift(brain.persona.moves, brain.persona.units, { at: nowMs() });
   if (shift) seg.recent = `【最近】${shift.line}`;
   if (cue) {
-    const hit = retrieve(cue, brain.memory);
+    // 档案层：窗口外的旧年份，只有 query 命中索引时才读对应年档
+    const sourceText = typeof eventOrCue === 'string' ? eventOrCue : String(eventOrCue?.text ?? '');
+    const archived = opts?.archive === false
+      ? []
+      : queryArchive(id, { ...cue, text: cue?.text || sourceText }, { now: nowMs() });
+    const memForHit = archived.length
+      ? { ...brain.memory, episodes: [...(brain.memory.episodes ?? []), ...archived] }
+      : brain.memory;
+    const hit = retrieve(cue, memForHit, {
+      ...(Number.isFinite(opts?.retrievalMaxItems) ? { maxItems: Math.max(1, Math.floor(opts.retrievalMaxItems)) } : {}),
+    });
     if (hit.text) seg.memory = `【想到的】\n${String(hit.text).slice(0, 320)}`;
+
+    // memoryV2：shadow 只记录对比，不改她说话；active 才替换记忆段。
+    const v2mode = opts?.memoryV2Mode ?? memoryV2Mode(brain);
+    if (v2mode !== 'off' && memoryV2Enabled(brain)) {
+      try {
+        const v2 = assembleMemoryContext(brain, cue?.text ?? '', {
+          fixed: briefText,
+          core: [seg.self, seg.expect, seg.threads, seg.relation, seg.bond].filter(Boolean).join('\n'),
+          recent: seg.exchange ?? '',
+          summary: seg.recent ?? '',
+        });
+        // P3：可选本地倒排索引；没有索引就返回空，不阻塞。
+        const indexed = searchMemoryV2(brain, cue?.text ?? '', { limit: 4 })
+          .map((d) => (d.kind === 'claim'
+            ? `${d.claim?.subject ?? ''} · ${d.claim?.predicate ?? ''}：${d.claim?.value ?? ''}`
+            : d.text))
+          .filter(Boolean);
+        const relevantText = [...new Set([v2.sections.relevant, ...indexed].filter(Boolean))].join('\n');
+        brain.meta = brain.meta ?? {};
+        brain.meta.memoryV2Shadow = {
+          at: nowMs(),
+          oldChars: seg.memory ? seg.memory.length : 0,
+          v2Chars: relevantText.length,
+          v2RelevantChars: relevantText.length,
+          indexed: indexed.length,
+          claims: v2.claims,
+          active: v2mode === 'active',
+        };
+        if (v2mode === 'active' && v2.claims >= 2 && opts?.memoryV2Active !== false && relevantText) {
+          seg.memory = `【想到的】\n${relevantText.slice(0, 320)}`;
+        }
+      } catch (e) { logOnce('[brain] memoryV2 唤醒对比失败（已忽略）：' + (e?.message ?? e)); }
+    }
 
   // 她回过谁——不能只记得刷过什么，不记得跟谁说过话
   try {
@@ -1004,10 +1166,30 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
  *                     免得两套各说各话、token 翻倍
  *   remember = true   写进记忆（默认）
  */
-const PROMPT_NOISE_RE = /^\s*(?:【(当前时间|当前角色|会话令牌|脑内状态|当前状态|系统提示|角色卡)|好，你已经了解了|现在再看我给你的问题截图|你把修复这块)/;
+/**
+ * prompt 噪音过滤：宿主把整段系统提示当用户消息喂进来时，别记成经历。
+ *
+ * ⚠️ 精度优先：宁可放过一条噪音，也不能误杀用户真话。
+ * 以前只要以「【当前时间】…」开头就丢，用户引用一句「【当前时间】这个词是什么意思」
+ * 会被当成噪音直接吞掉。现在：
+ *   · 【脑内状态｜…  → 我们自己注入的块，直接丢
+ *   · 【当前时间】+ 日期/时间  → 宿主注入的时间块，丢
+ *   · 其它【当前角色】之类 → 只有整段够长（>40 字）才当系统块
+ *   · 固定开场白 → 够长（>60 字）才当系统块
+ */
+const NOISE_BRAIN = /^\s*【脑内状态[｜|]/;
+const NOISE_TIME = /^\s*【当前时间】\s*\d{4}[\/\-年]/;
+const NOISE_MARKER = /^\s*【(当前角色|会话令牌|当前状态|系统提示|角色卡)】/;
+const NOISE_PHRASE = /^\s*(好，你已经了解了|现在再看我给你的问题截图|你把修复这块)/;
+
 export function looksLikePromptNoise(text = '') {
   const t = String(text ?? '').trim();
-  return PROMPT_NOISE_RE.test(t);
+  if (!t) return false;
+  if (NOISE_BRAIN.test(t)) return true;
+  if (NOISE_TIME.test(t)) return true;
+  if (NOISE_MARKER.test(t)) return t.length > 24;
+  if (NOISE_PHRASE.test(t)) return true;
+  return false;
 }
 
 export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
@@ -1019,7 +1201,7 @@ export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
 
   // 事件归一化会只留下聊天字段，把"刷到了什么/什么反应"丢掉。
   // 那样"经历改变性格"这条闭环永远不触发——所以这里先留下来再合并。
-  const KEEP = ['app', 'category', 'title', 'reaction', 'minutes', 'duration', 'valence', 'intensity', 'care', 'what'];
+  const KEEP = ['app', 'category', 'title', 'reaction', 'minutes', 'duration', 'valence', 'intensity', 'care', 'what', 'facts', 'fact'];
   const kept = {};
   for (const k of KEEP) if (event?.[k] !== undefined) kept[k] = event[k];
 
@@ -1211,6 +1393,20 @@ export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
     }
   }
 
+  // memoryV2 影子层：只写独立结构，不改 brain.memory / wakeLine。
+  if (doRemember && memoryV2Enabled(brain)) {
+    try {
+      const r = ingestObservation(brain, {
+        who: obs?.who ?? ev.who ?? ev.sender ?? '',
+        text: obs?.what ?? ev.what ?? ev.text ?? '',
+        at,
+        facts: ev.facts,
+        event: ev,
+      });
+      if (r?.ok) scheduleSave(brain);
+    } catch (e) { logOnce('[brain] memoryV2 写入失败（已忽略）：' + (e?.message ?? e)); }
+  }
+
   // 攒够就自己结算一次：宿主忘了调 feiyu_tick 也不会一直涨（2.5.0）
   try {
     const eps = brain.memory?.episodes?.length ?? 0;
@@ -1399,6 +1595,31 @@ export function settleBrain(id = DEFAULT_ID, now = nowMs()) {
       }
     }
 
+    // 第一次蜕皮：按 id 定在 7~14 天里的某一天，到点后第一次结算，
+    // 把最弱的一条「性格/偏好」蜕成「我以前……」——只此一次，之后回到慢衰减。
+    if (!brain.meta.firstShedAt) {
+      const bornAt = Number(brain.persona?.born ?? brain.born ?? 0);
+      if (bornAt && (now - bornAt) / 86400000 >= firstShedDayFor(id)) {
+        const pool = (brain.persona.units ?? []).filter((u) => u.kind === 'trait' || u.kind === 'preference');
+        if (pool.length) {
+          const weakest = pool.reduce((a, b) => (Number(b.weight) < Number(a.weight) ? b : a));
+          const first = shed(brain.persona.units, {
+            threshold: Number(weakest.weight) + 1e-9,
+            at: now,
+            allowKinds: ['trait', 'preference'],
+          });
+          if (first.formerSelves.length) {
+            brain.persona.units = first.units;
+            brain.memory.formerSelves.push(...first.formerSelves);
+            for (const f of first.formerSelves) {
+              appendAudit(id, { kind: 'shed-first', id: f.id, weight: Number(f.weight.toFixed(3)), memoir: f.memoir });
+            }
+          }
+        }
+        brain.meta.firstShedAt = now;
+      }
+    }
+
     if (ttlPolicy === 'summarize' || ttlPolicy === 'archive') {
       const card = makeCard(brain.memory.episodes.slice(-12));
       if (card) addCard(brain.memory, card);
@@ -1409,6 +1630,12 @@ export function settleBrain(id = DEFAULT_ID, now = nowMs()) {
       settle(brain.memory, now, {
         compressDays,
         forgetDays,
+        ...(ttlPolicy === 'curve' ? {
+          curve: true,
+          halfLifeDays: curveHalfLifeDays,
+          graveDays: curveGraveDays,
+          curveGraceDays,
+        } : {}),
         onArchive: (item, reason) => archived.push({ ...item, archiveReason: reason }),
       });
     }
@@ -1510,6 +1737,59 @@ export function settleBrain(id = DEFAULT_ID, now = nowMs()) {
 /* ── 快照 / 回滚 ─────────────────────────────────────────────── */
 
 /** 给现在的她存个档，坏了能退回来。 */
+/** 自动快照的保留策略：同类操作只留最近几个，手动命名的快照一律不动。 */
+export const SNAPSHOT_KEEP_PER_FAMILY = 2;
+export const SNAPSHOT_KEEP_TOTAL = 12;
+/** 自动快照的命名长这样：before-memory-v2-migrate-2026-12-08T02-51-30，或者不带名字时的纯时间戳。 */
+const AUTO_SNAPSHOT_RE = /^(before-|\d{4}-\d{2}-\d{2}T)/;
+const snapshotFamily = (name) => {
+  const stripped = name
+    .replace(/-\d{4}-\d{2}-\d{2}(T[\d-]+)?$/, '')
+    .replace(/-\d{8}$/, '');
+  if (stripped !== name) return stripped;
+  // 纯时间戳开头的默认快照：全部算同一族，否则每个都独成一族、永远不会被收
+  if (/^\d{4}-\d{2}-\d{2}T/.test(name)) return 'auto';
+  return name;
+};
+
+/**
+ * 清理自动快照。规则：
+ *   · 只删 `before-*` 这种自动命名的；`出差前-*`、`base` 这类手动名字永远保留
+ *   · 同一类操作（同 family）最多留 keepPerFamily 个
+ *   · 自动快照总数最多 keepTotal 个
+ * @returns {{kept:number, deleted:string[], skipped:number}}
+ */
+export function pruneSnapshots(id = DEFAULT_ID, { keepPerFamily = SNAPSHOT_KEEP_PER_FAMILY, keepTotal = SNAPSHOT_KEEP_TOTAL, dry = false } = {}) {
+  const dir = path.join(brainDir(id), 'snapshots');
+  if (!fs.existsSync(dir)) return { kept: 0, deleted: [], skipped: 0 };
+  const all = fs.readdirSync(dir)
+    .filter((f) => f.endsWith('.json'))
+    .map((f) => ({ file: f, name: f.replace(/\.json$/, ''), at: fs.statSync(path.join(dir, f)).mtimeMs }))
+    .sort((a, b) => b.at - a.at); // 新的在前
+  const auto = all.filter((s) => AUTO_SNAPSHOT_RE.test(s.name));
+  const keep = new Set();
+  const byFamily = new Map();
+  for (const s of auto) {
+    const fam = snapshotFamily(s.name);
+    const list = byFamily.get(fam) ?? [];
+    list.push(s);
+    byFamily.set(fam, list);
+  }
+  for (const list of byFamily.values()) list.slice(0, keepPerFamily).forEach((s) => keep.add(s.name));
+  // 总数上限：只有"保留的还超过上限"时才按新到旧砍，不能反过来把上限填满
+  const keptList = auto.filter((s) => keep.has(s.name));
+  if (keptList.length > keepTotal) {
+    for (const s of keptList.slice(keepTotal)) keep.delete(s.name);
+  }
+  const deleted = auto.filter((s) => !keep.has(s.name)).map((s) => s.name);
+  if (!dry) {
+    for (const name of deleted) {
+      try { fs.unlinkSync(path.join(dir, `${name}.json`)); } catch { /* 删不掉就留着 */ }
+    }
+  }
+  return { kept: keep.size, deleted, skipped: auto.length - keep.size - deleted.length };
+}
+
 export function snapshotBrain(id = DEFAULT_ID, name = '') {
   const brain = ensureBrain(id);
   const dir = path.join(brainDir(id), 'snapshots');
@@ -1518,7 +1798,10 @@ export function snapshotBrain(id = DEFAULT_ID, name = '') {
   const file = path.join(dir, `${name || stamp}.json`);
   fs.writeFileSync(file, JSON.stringify(brain, null, 2), 'utf8');
   appendAudit(id, { kind: 'snapshot', name: path.basename(file, '.json') });
-  return { ok: true, name: path.basename(file, '.json'), file };
+  // 打完就收：不清理的话每次 migrate/enable 都留一个 100+ KB 的快照，一年能攒几百 MB。
+  let pruned = [];
+  try { pruned = pruneSnapshots(id).deleted; } catch { /* 清理失败不影响快照本身 */ }
+  return { ok: true, name: path.basename(file, '.json'), file, pruned };
 }
 
 /** 退回到某个快照。权重逐条还原。 */
@@ -1855,6 +2138,37 @@ function feelInner(id = DEFAULT_ID, event = {}, { blend = 0.65 } = {}) {
     moodSource: moodPolicy,
   };
   brain.meta.lastFeel = { at: Date.now(), pad: r.pad, blended: [brain.affect.p, brain.affect.a, brain.affect.d], label: r.label, stage: r.stage, text: r.text, applied: true };
+
+  // 阶段三的燃料：真感觉到一个词时记一条实例；落在半径外的变体单独记。
+  // 以前这里什么都不写，induce() 永远凑不够 3 条——"她自己归纳情绪"就是纸面功能。
+  try {
+    const l = r.label;
+    if (l?.word && (l.kind === 'word' || l.kind === 'variant')) {
+      const cause = String(event?.what ?? event?.text ?? event?.kind ?? '').trim().slice(0, 60);
+      const at = Date.now();
+      let vocab = brain.vocab ?? {};
+      const added = emotion.addInstance(vocab, l.word, { pad: r.pad, cause, at });
+      if (added.added) {
+        vocab = added.vocab;
+        // 变体只在"这是一次新的感受"时计数：五分钟内连着挨骂，不能算三支不同的变体
+        if (l.kind === 'variant') {
+          const rec = emotion.recordVariant(vocab, l.word, { pad: r.pad, cause, at });
+          if (rec.recorded) vocab = rec.vocab;
+        }
+      }
+      brain.vocab = vocab;
+      // 攒够三条就自己归纳一次；归纳过的词不再重复归纳
+      const entry = brain.vocab?.[l.word];
+      if (added.added && (entry?.instances?.length ?? 0) >= 3 && !entry?.definition?.cause) {
+        const ind = emotion.induce(brain.vocab, l.word);
+        if (ind.induced) {
+          brain.vocab = ind.vocab;
+          appendAudit(id, { kind: 'induce-emotion', word: l.word, cause: ind.definition?.cause ?? '', auto: true });
+        }
+      }
+    }
+  } catch { /* 记不下不影响这一轮的情绪 */ }
+
   saveBrain(brain);
   return { ...r, applied: true, blended: [brain.affect.p, brain.affect.a, brain.affect.d] };
 }
@@ -1887,17 +2201,33 @@ function normalizeEmotionPad(pad) {
 /**
  * 非主人提出一个情绪词：不直接学，先挂 pending，等主人确认。
  * 主人自己提出：视为已确认，直接学（两个来源：owner + owner-confirmed）。
+ *
+ * `parent` = 从哪个词里分出来的。变体要变成正式的词，必须有名字（别人给），
+ * 自己编一个词就是乱编——所以入口仍然是"提案"，不是自动分裂。
  */
-export function proposeEmotion(id = DEFAULT_ID, { word = '', pad, cause = '', by = '' } = {}) {
+export function proposeEmotion(id = DEFAULT_ID, { word = '', pad, cause = '', by = '', parent = '' } = {}) {
   const brain = ensureBrain(id);
   const w = String(word ?? '').trim().slice(0, 20);
   if (!w) return { ok: false, error: '要给情绪词' };
   const owner = emotionOwner(brain);
   const proposer = String(by ?? '').trim() || '某人';
-  const p = normalizeEmotionPad(pad);
+  let p = normalizeEmotionPad(pad);
+  const from = String(parent ?? '').trim().slice(0, 20);
+  if (from && !brain.vocab?.[from]) return { ok: false, error: `她没有「${from}」这个词，分不出来` };
+  // 没给坐标但指明了母词：按起因找那个候选变体，用它的坐标
+  if (from && !p && cause) {
+    const hit = emotion.splitCandidates(brain.vocab).find((c) => c.parent === from && c.cause && String(cause).includes(c.cause));
+    if (hit) p = normalizeEmotionPad(hit.pad);
+  }
+  const sourceTag = from ? `variant:${from}` : '';
   if (proposer === owner) {
-    const r = learnEmotion(id, w, { pad: p, cause: String(cause ?? '').slice(0, 160), sources: [`owner:${proposer}`, 'owner-confirmed'] });
-    return { ...r, confirmed: true, by: proposer };
+    const r = learnEmotion(id, w, {
+      pad: p,
+      cause: String(cause ?? '').slice(0, 160),
+      sources: [`owner:${proposer}`, 'owner-confirmed', ...(sourceTag ? [sourceTag] : [])],
+    });
+    const split = from ? dropParentVariant(id, from, p) : null;
+    return { ...r, ok: r.learned !== false, confirmed: true, by: proposer, ...(split ? { split } : {}) };
   }
   brain.meta = brain.meta ?? {};
   brain.meta.emotionProposal = {
@@ -1905,12 +2235,40 @@ export function proposeEmotion(id = DEFAULT_ID, { word = '', pad, cause = '', by
     pad: p ?? null,
     cause: String(cause ?? '').slice(0, 160),
     by: proposer,
+    parent: from || '',
     at: Date.now(),
     asked: false,
   };
   saveBrain(brain);
-  appendAudit(id, { kind: 'emotion-proposal', word: w, by: proposer, askedOwner: owner });
-  return { ok: true, status: 'pending-owner', word: w, by: proposer, owner, text: `记下了 ${proposer} 的说法，要先问 ${owner}。` };
+  appendAudit(id, { kind: 'emotion-proposal', word: w, by: proposer, parent: from || '', askedOwner: owner });
+  return {
+    ok: true,
+    status: 'pending-owner',
+    word: w,
+    by: proposer,
+    owner,
+    parent: from || undefined,
+    text: from
+      ? `记下了 ${proposer} 的说法：从「${from}」里分出「${w}」，要先问 ${owner}。`
+      : `记下了 ${proposer} 的说法，要先问 ${owner}。`,
+  };
+}
+
+/**
+ * 变体正式成为独立的词之后，把它从母词的 variants 里摘掉。
+ * 不摘的话，同一个坐标既是"委屈的变体"又是"失落"，两条路会打架。
+ */
+function dropParentVariant(id, parent, pad) {
+  const brain = ensureBrain(id);
+  const entry = brain.vocab?.[parent];
+  if (!entry?.variants?.length || !Array.isArray(pad)) return null;
+  const before = entry.variants.length;
+  const kept = entry.variants.filter((v) => emotion.distance(v.pad, pad) > emotion.RADIUS / 2);
+  if (kept.length === before) return null;
+  brain.vocab = { ...brain.vocab, [parent]: { ...entry, variants: kept } };
+  saveBrain(brain);
+  appendAudit(id, { kind: 'emotion-split', parent, removed: before - kept.length });
+  return { parent, removed: before - kept.length };
 }
 
 export function emotionProposalOf(id = DEFAULT_ID) {
@@ -1931,14 +2289,22 @@ export function confirmEmotionProposal(id = DEFAULT_ID, { by = '' } = {}) {
   const r = emotion.learn(brain.vocab, p.word, {
     pad: p.pad ?? undefined,
     cause: p.cause ?? '',
-    sources: [String(p.by ?? '某人'), `owner:${owner}`],
+    // 两个来源：提出的人 + 主人确认；从变体分出来的再加一条"这个变体的实证"
+    sources: [String(p.by ?? '某人'), `owner:${owner}`, ...(p.parent ? [`variant:${p.parent}`] : [])],
   });
   if (!r.learned) return { ...r, ok: false, stage: emotion.stageOf(brain.vocab), knownWords: Object.keys(brain.vocab).length };
   brain.vocab = r.vocab;
+  const split = p.parent ? dropParentVariant(id, p.parent, p.pad) : null;
   delete brain.meta.emotionProposal;
   saveBrain(brain);
-  appendAudit(id, { kind: 'learn-emotion-confirmed', word: p.word, by: p.by, owner });
-  return { ...r, ok: true, stage: emotion.stageOf(brain.vocab), knownWords: Object.keys(brain.vocab).length, confirmedBy: owner };
+  appendAudit(id, { kind: 'learn-emotion-confirmed', word: p.word, by: p.by, owner, parent: p.parent ?? '' });
+  return {
+    ...r, ok: true,
+    stage: emotion.stageOf(brain.vocab),
+    knownWords: Object.keys(brain.vocab).length,
+    confirmedBy: owner,
+    ...(split ? { split } : {}),
+  };
 }
 
 export function rejectEmotionProposal(id = DEFAULT_ID, { by = '' } = {}) {
@@ -1984,11 +2350,48 @@ export function induceEmotion(id = DEFAULT_ID, word) {  const brain = ensureBrai
 
 export function vocabOf(id = DEFAULT_ID) {
   const brain = ensureBrain(id);
+  const variants = {};
+  for (const [word, entry] of Object.entries(brain.vocab ?? {})) {
+    if (entry?.variants?.length) variants[word] = entry.variants.length;
+  }
   return {
     stage: emotion.stageOf(brain.vocab),
     words: Object.keys(brain.vocab),
     detail: brain.vocab,
+    variants,
+    // 够格分裂成新词、但还没名字的变体（命名要外来，不许她自己编）
+    candidates: emotion.splitCandidates(brain.vocab),
   };
+}
+
+/**
+ * E1~E4：最近这一轮情绪成不成立（《规范》§4.5）。
+ * 四条齐 = 成立；不齐就说明哪条缺。
+ */
+export function emotionValidityOf(id = DEFAULT_ID) {
+  const brain = ensureBrain(id);
+  const last = brain.meta?.lastFeel ?? {};
+  const label = last.label ?? null;
+  const word = label?.word ?? '';
+  const causes = Array.isArray(brain.meta?.causes) ? brain.meta.causes : [];
+  return emotion.validity({
+    pad: last.pad ?? [],
+    label,
+    event: causes[causes.length - 1] ?? {},
+    vocab: brain.vocab,
+    instances: brain.vocab?.[word]?.instances ?? [],
+  });
+}
+
+/**
+ * 情绪表达（第③层）：当前情绪 → 脸/声音怎么摆。
+ *
+ * 只读。外部前端（Live2D / VRM / TTS）拿到的是投影，永远不能反过来写 mood。
+ * 没有对应资源时用 generic，拿 face/nuance/intensity 三个语义值自己演。
+ */
+export function expressionOf(id = DEFAULT_ID, { provider = 'generic', map = null } = {}) {
+  const brain = ensureBrain(id);
+  return expression.expressionOf({ affect: brain.affect, vocab: brain.vocab, provider, map });
 }
 
 /**
@@ -4305,6 +4708,10 @@ function snapshotInner(id = DEFAULT_ID) {
     emotion: {
       stage: emotion.stageOf(brain.vocab),
       words: Object.keys(brain.vocab),
+      // 自己归纳出定义的词（阶段三的产物），以及够格分裂的变体
+      induced: Object.entries(brain.vocab ?? {}).filter(([, v]) => v?.definition?.cause).map(([w]) => w),
+      variants: Object.values(brain.vocab ?? {}).reduce((n, v) => n + (v?.variants?.length ?? 0), 0),
+      candidates: emotion.splitCandidates(brain.vocab).length,
       last: brain.meta.lastFeel ?? null,
     },
     memory: {
@@ -4359,8 +4766,8 @@ export function createBrain(options = {}) {
     roleDir: options.roleDir,
     shadow: options.shadow,
     ttl: options.ttlPolicy,
-  });
-  const id = options.id ?? DEFAULT_ID;
+  });  // id 统一 trim：'default ' 和 'default' 必须是同一条鱼，不能长出两个目录
+  const id = String(options.id ?? DEFAULT_ID).trim() || DEFAULT_ID;
   const existing = loadBrain(id);
 
   // 老鱼保护：已经有脑时，绝不因为传了 cardText 就重新 birth。
@@ -4475,7 +4882,17 @@ export {
   STAGE, PROTOTYPES, RAW_FEELINGS, RADIUS,
   appraise, label as labelEmotion, speak as speakEmotion, stageOf, distance as emotionDistance,
   learn as learnWord, induce as induceWord, describeSensation,
+  addInstance as addEmotionInstance, recordVariant as recordEmotionVariant,
+  splitCandidates as emotionSplitCandidates, validity as emotionValidity,
+  comparePads as emotionComparePads, compareLine as emotionCompareLine,
 } from './core/emotion.js';
+
+/* 情绪表达：只出投影，不写脑（外部前端拿这个） */
+export {
+  EXPRESSION_VERSION, FACES, PROVIDERS as EXPRESSION_PROVIDERS,
+  providerTable as expressionProviders,
+  expressionOf as expressionProject,
+} from './core/expression.js';
 
 /* 记忆卡片 + 两层老化 */
 export {

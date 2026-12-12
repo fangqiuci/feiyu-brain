@@ -29,7 +29,7 @@ const CARD = [
   '- 我喜欢解压类的视频。',
 ].join('\n');
 
-B.configure({ dataDir: tmp, roleDir: roles });
+B.configure({ dataDir: tmp, roleDir: roles, compressDays: 21, forgetDays: 730, windowDays: 730 }); // 机制测试固定短档，10 年档由 test-long-life 覆盖
 
 const mk = (id) => B.createBrain({ replaceCard: true, id, dataDir: tmp, roleDir: roles, cardText: CARD, cardName: '契约鱼', relation: 'parent', address: '老爹' });
 

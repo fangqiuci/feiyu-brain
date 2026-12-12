@@ -92,10 +92,16 @@ export function describeSensation(pad) {
   return `我不知道这是什么感觉，就是${bits.join('，')}。`;
 }
 
-/** 她会的词（brain.vocab 的键）→ 用于阶段判断 */
+/**
+ * 她现在在哪个阶段（决定"说不清"还是"叫得出词"）。
+ *
+ * 判据只按能力，不按词数：一个词都没有 = 阶段一；能叫出词 = 阶段二；
+ * 有词是她自己从经历里归纳出定义的 = 阶段三。
+ * （以前写死"少于 10 个词算阶段一"：学会一个词也显示"只会说说不清"，这是假的。）
+ */
 export function stageOf(vocab = {}) {
   const words = Object.keys(vocab);
-  if (words.length < 10) return STAGE.RAW;
+  if (!words.length) return STAGE.RAW;
   const hasInduction = words.some((w) => vocab[w]?.definition?.cause);
   return hasInduction ? STAGE.INDUCTIVE : STAGE.NAMED;
 }
@@ -228,6 +234,156 @@ function mostCommon(list) {
     freq.set(key, (freq.get(key) ?? 0) + 1);
   }
   return [...freq.entries()].sort((a, b) => b[1] - a[1])[0][0];
+}
+
+/* ── 实例 / 变体 / 有效性 ───────────────────────────────────────────────
+ *
+ * induce() 是阶段三的出口，但它要 ≥3 个实例。以前**没有任何代码往 instances 里写**，
+ * 所以阶段三永远到不了——这是"纸面功能"。下面三个函数补上这段路：
+ *   addInstance   真感觉到一个词时，记一条实例（同词 5 分钟内不重复记）
+ *   recordVariant 落在半径外、两倍半径内的，记成这个词的变体
+ *   splitCandidates  变体积够、离原型够远 → 可以分裂成新词的候选（命名仍要外来）
+ */
+
+export const INSTANCE_MAX = 20;
+export const VARIANT_MAX = 12;
+/** 同一个词，5 分钟内只记一条实例：一次对话里连着挨三句骂，不算三个"不同场合" */
+export const INSTANCE_GAP_MS = 5 * 60 * 1000;
+
+export function addInstance(vocab, word, { pad, cause = '', at = Date.now(), gapMs = INSTANCE_GAP_MS } = {}) {
+  const entry = vocab?.[word];
+  if (!entry) return { vocab, added: false, reason: `她不会「${word}」` };
+  const list = Array.isArray(entry.instances) ? entry.instances : [];
+  const last = list[list.length - 1];
+  if (last && at - Number(last.at ?? 0) < gapMs) {
+    return { vocab, added: false, reason: '同一次情绪不重复记' };
+  }
+  const inst = {
+    pad: Array.isArray(pad) ? pad.slice(0, 3).map((n) => Number(n) || 0) : [...(entry.pad ?? [0, 0, 0])],
+    cause: String(cause || '').trim().slice(0, 60),
+    at,
+  };
+  const next = { ...vocab, [word]: { ...entry, instances: [...list, inst].slice(-INSTANCE_MAX) } };
+  return { vocab: next, added: true, count: next[word].instances.length };
+}
+
+export function recordVariant(vocab, word, { pad, cause = '', at = Date.now(), radius = RADIUS / 2 } = {}) {
+  const entry = vocab?.[word];
+  if (!entry || !Array.isArray(pad)) return { vocab, recorded: false, reason: '没有这个词或没有坐标' };
+  const variants = Array.isArray(entry.variants) ? entry.variants.slice() : [];
+  const idx = variants.findIndex((v) => Array.isArray(v.pad) && distance(v.pad, pad) <= radius);
+  if (idx >= 0) {
+    // 复制一份再改：不能就地改调用方传进来的 vocab（纯函数，失败路径也不能留副作用）
+    const hit = { ...variants[idx] };
+    hit.count = (hit.count ?? 1) + 1;
+    hit.lastAt = at;
+    // 变体的中心随实例漂：这是"这个词的这一支"长什么样
+    hit.pad = hit.pad.map((n, i) => Number(((n * (hit.count - 1) + Number(pad[i] ?? 0)) / hit.count).toFixed(4)));
+    if (!hit.cause && cause) hit.cause = String(cause).slice(0, 60);
+    variants[idx] = hit;
+  } else {
+    variants.push({
+      pad: pad.slice(0, 3).map((n) => Number(n) || 0),
+      cause: String(cause || '').trim().slice(0, 60),
+      count: 1,
+      firstAt: at,
+      lastAt: at,
+    });
+  }
+  const next = { ...vocab, [word]: { ...entry, variants: variants.slice(-VARIANT_MAX) } };
+  return { vocab: next, recorded: true, count: variants.length };
+}
+
+/**
+ * 可以分裂成新词的变体。
+ *
+ * **只给候选，不自动命名**——词是学来的（§4.3），她自己造一个词就是乱编。
+ * 命名走 propose/confirm（别人教）或从一个已有词借。
+ */
+export function splitCandidates(vocab = {}, { minCount = 3, minDistance = RADIUS * 0.8 } = {}) {
+  const out = [];
+  for (const [word, entry] of Object.entries(vocab ?? {})) {
+    for (const v of entry?.variants ?? []) {
+      if ((v.count ?? 0) < minCount) continue;
+      const d = distance(entry.pad ?? [0, 0, 0], v.pad ?? [0, 0, 0]);
+      if (d < minDistance) continue;
+      out.push({
+        parent: word,
+        count: v.count,
+        distance: Number(d.toFixed(3)),
+        pad: v.pad,
+        cause: v.cause ?? '',
+      });
+    }
+  }
+  return out.sort((a, b) => b.count - a.count);
+}
+
+/**
+ * 这一轮和上一轮比，身体反应差在哪（E4 的加强版）。
+ *
+ * 《规范》§4.5 E4 要的是"能解释为什么这次和上次不同"——那就得先**看见**不同。
+ * 返回的 axes 是"这次减上次"，正数表示这一轴涨了。
+ */
+export function comparePads(prev = [], next = []) {
+  const A = (Array.isArray(prev) ? prev : []).map(Number);
+  const B = (Array.isArray(next) ? next : []).map(Number);
+  if (A.length < 3 || B.length < 3 || !A.every(Number.isFinite) || !B.every(Number.isFinite)) return null;
+  const d = [B[0] - A[0], B[1] - A[1], B[2] - A[2]];
+  const distance = Math.sqrt((d[0] ** 2 + d[1] ** 2 * 0.8 + d[2] ** 2 * 1.2) / 3);
+  const axes = {
+    pleasure: Number(d[0].toFixed(3)),
+    arousal: Number(d[1].toFixed(3)),
+    dominance: Number(d[2].toFixed(3)),
+  };
+  const strongest = ['pleasure', 'arousal', 'dominance']
+    .sort((x, y) => Math.abs(axes[y]) - Math.abs(axes[x]))[0];
+  return { distance: Number(distance.toFixed(3)), axes, strongest, direction: axes[strongest] >= 0 ? 'up' : 'down' };
+}
+
+/** 把 comparePads 的结果说成人话。差别太小就不说。 */
+export function compareLine(cmp, { minDistance = 0.1 } = {}) {
+  if (!cmp || cmp.distance < minDistance) return '';
+  const v = cmp.axes[cmp.strongest];
+  const up = v > 0;
+  switch (cmp.strongest) {
+    case 'pleasure': return up ? '这次比上次好受一点。' : '这次比上次难受。';
+    case 'arousal': return up ? '这次比上次更上头。' : '这次比上次平一点。';
+    default: return up ? '这次比上次有底气一点。' : '这次比上次更没辙。';
+  }
+}
+
+/**
+ * 情绪有效性 E1~E4（《规范》§4.5）。
+ *
+ * 四条齐 = 这个情绪成立，不需要谁同意"这算不算委屈"。
+ * E4 是"能解释为什么这次和上次不同"：要么起因不同，要么身体反应确实差出一截。
+ * 所以 instances 至少要两条，且要比得出差别；只有一条时 E4 不成立（没有"上次"可比）。
+ */
+export function validity({ pad = [], label = null, event = {}, vocab = {}, instances = [] } = {}) {
+  const p = (Array.isArray(pad) ? pad : []).map(Number);
+  const e1 = Boolean(event?.what || event?.text || event?.kind || event?.who || event?.sender);
+  const e2 = p.length === 3 && p.every(Number.isFinite) && Math.max(...p.map((n) => Math.abs(n))) > 0.05;
+  const word = label?.word ?? '';
+  const e3 = label?.kind === 'word' || label?.kind === 'variant'
+    || Boolean(PROTOTYPES[word]?.action);
+  const list = Array.isArray(instances) ? instances : [];
+  const causes = new Set(list.map((i) => String(i?.cause ?? '').trim()).filter(Boolean));
+  const last = list[list.length - 1];
+  const prev = list.length >= 2 ? list[list.length - 2] : null;
+  const vsLast = prev && last ? comparePads(prev.pad, last.pad) : null;
+  const explained = causes.size >= 2
+    || Boolean(vocab?.[word]?.definition?.cause)
+    || Boolean(vsLast && vsLast.distance >= 0.1);
+  // 只有一条实例时，能靠"定义"或"多个起因"成立；否则就是没有"上次"可比
+  const e4 = list.length >= 2 ? explained : Boolean(vocab?.[word]?.definition?.cause);
+  return {
+    ok: e1 && e2 && e3 && e4,
+    e1, e2, e3, e4,
+    vsLast,
+    note: compareLine(vsLast),
+    missing: [!e1 && 'E1', !e2 && 'E2', !e3 && 'E3', !e4 && 'E4'].filter(Boolean),
+  };
 }
 
 function averagePad(list) {

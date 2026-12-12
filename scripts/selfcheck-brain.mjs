@@ -158,7 +158,7 @@ ok(`建卡成功：命题 ${created?.brain?.persona?.units?.length ?? '?'} 条`)
     B.observe(id, { who: '阿肥', text: '第' + i + '条：这是一句用来凑字符数的比较长的话，大约三十个字左右' });
   }
   const before = (B.exportBrain(id).memory.episodes ?? []).length;
-  B.settleBrain(id, Date.now() + 1000 * 60 * 60 * 24 * 40); // 假装过了 40 天
+  B.settleBrain(id, Date.now() + 1000 * 60 * 60 * 24 * 120); // 假装过了 120 天（10 年档完整期 90 天）
   const m = B.exportBrain(id).memory;
   const after = (m.episodes ?? []).length;
   if (!((m.cards ?? []).length >= 1)) bad('结算后没有卡片');

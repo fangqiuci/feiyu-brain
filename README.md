@@ -1,14 +1,18 @@
 # feiyu-brain · 大肥鱼的大脑
 
-> ⚠️ **3.1.5 已发布：修复角色卡/冷启动/记忆/学习等严重问题；老鱼人格卡和记忆不会被默认卡覆盖。旧版请升级。**
+> ✅ **3.2.1 已发布（2026-12-12）**：npm 最新 3.2.1。变更见 `docs/CHANGELOG.md` 的「3.2.1」段。
+> 3.1.10 的旧提醒保留在下面，方便对照升级。
+
+> ⚠️ **3.1.10：修 DSH 消息形状、初始化边界和记忆 TTL；老鱼人格卡和记忆不会被默认卡覆盖。**
 > 3.1.6 只是把这条提醒接进 `feiyu_status`，只提醒一次。
 
 > **人设是身份，思维和模型同级。**
 > 卡决定她是谁；怎么想，来自经历，和模型一起进入思考。
 
-> ⚠️ **全新安装没有 `roles/*.md` 时，会自动生成一张「小鲸鱼」默认卡，保证新鱼能直接出生。**
-> 这张卡只是兜底；你随时可以换成自己的卡，已有卡不会再被默认卡覆盖。
-> 卡是起点，也是她能变成什么样的边界。
+> 🐣 **3.2.1 起，新装即用：没有脑时第一次唤醒/看状态会自动出生默认卡「小鲸鱼」。**
+> 老鱼有 `brain.json` 就永远加载自己的卡，不会被默认卡覆盖。
+> 想先喂自己的卡再出生？第一次直接 `feiyu_init` + `cardText` 即可（不会先长小鲸鱼再被覆盖）。
+> 不想要自动出生：插件配置 `autoBirth: false`。
 
 一个**平台无关**的认知内核。给它一张人设卡，它长出一条有记忆、有情绪、会发呆、会嘴硬的鱼。
 
@@ -118,6 +122,7 @@ DSH 插件现在会自动接：用户消息进 inbox 时 `observe`，每一步�
 > QQ 私聊/群聊怎么共享记忆？[docs/QQ-SHARED-MEMORY.md](docs/QQ-SHARED-MEMORY.md)。
 > Coopanion / pet 怎么接？[docs/COOPANION-PET.md](docs/COOPANION-PET.md)：`npx feiyu proxy`。
 > Token 都花在哪？[docs/TOKEN-AUDIT.md](docs/TOKEN-AUDIT.md)。
+> **安装后 DSH 宿主侧的 compaction/spill/pruner 不随 npm 包自动生效**，见 [docs/INSTALL-DSH-TOKEN.md](docs/INSTALL-DSH-TOKEN.md)；不配不会弄坏鱼，只是省 token 少一半。
 
 ## 三件要知道的事
 

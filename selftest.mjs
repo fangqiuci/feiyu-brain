@@ -140,7 +140,8 @@ t('30 天没人提 → 压扁成一句"大概"（不是删除）', () => {
     episodes: [{ id: 'a', kind: 'episode', who: '扶摇', what: '你嘴真硬', at: now - 31 * 86400000, lastRecall: now - 31 * 86400000, consecutiveDays: 1, longTerm: false }],
     imagination: [], facts: {}, impressions: {}, forgotten: [], cards: [],
   };
-  settle(m, now);
+  // 机制测试固定短档（21/730）；10 年档由 scripts/test-long-life.mjs 覆盖
+  settle(m, now, { compressDays: 21, forgetDays: 730 });
   assert.equal(m.episodes.length, 1, '不该被删掉');
   assert.equal(m.episodes[0].compressed, true);
   assert.ok(m.episodes[0].what.includes('记不清'), m.episodes[0].what);
@@ -733,14 +734,15 @@ t('闲得慌的时候会冒出念头', () => {
   assert.ok(r.thought.intensity > 0.5, '强度该够：' + r.thought.intensity);
 });
 
-t('同一件事又想到，是"更想了"不是又冒一个', () => {
+t('同一件事又想到，是攒次数不是又冒一个', () => {
   const mind = {};
   const a = hbMod.pulse({ mind, drive: { boredom: 0.8 }, want: WANT, now: 1000 });
   const firstIntensity = a.thought.intensity;
   const b = hbMod.pulse({ mind, drive: { boredom: 0.8 }, want: WANT, now: 1000 + 60000 });
   assert.equal(mind.thoughts.length, 1, '应该还是一条');
-  assert.ok(b.thought.intensity > firstIntensity, '应该更想了：' + firstIntensity + ' → ' + b.thought.intensity);
   assert.equal(b.thought.times, 2);
+  // 3.2.1 起同一念头最多加温 3 次，不再“越想越热”
+  assert.ok(b.thought.intensity <= Math.min(1, firstIntensity + 0.06), '强度不该暴涨：' + firstIntensity + ' → ' + b.thought.intensity);
 });
 
 t('去做了之后会冷却，不会立刻又想起', () => {
