@@ -4,6 +4,50 @@
 
 ---
 
+## 3.2.2（2026-12-15）
+
+> 只含 3.2.1 发布后修的 Bug，不含 3.3 的新功能（德行 / 幻想推演，下周六）。
+
+**12-15 补丁收口**
+
+- TTL 默认从 hard 改为 curve（10 年档默认；显式 hard 仍可用）。
+- 插件 API 默认 `autoBirth:false`；DSH bundle 的 `cordis.patch.yml` 仍显式 `autoBirth:true`，新装用户仍自动出生默认卡；直接调 API 不再因为一次 observe/消息多一条鱼。
+- 裸路径 junction 修复：`otherBrainRoots()` 按 realpath 去重，`~/.feiyu-brain/state -> qq-bridge/state` 不再误报“另有鱼”。
+- `lib/update-notice` 按版本比较：3.2.1/3.2.2 不再弹 3.1.5 旧公告。
+- 思维观点命中后不再重复注入构成它的原则。
+- 凭据脱敏：`npm_`/`ghp_` 等不进经历、想象池、memoryV2（新增 `core/redact.js`）。
+- `test-persona-card`、`test-features`、`test-dsh-multi-agent`、`test-update-notice`、`test-inject-tier` 等旧断言对齐；`npm run verify` 与 `release.mjs` 共用 `run-suite`。
+- 文档/市场版本对齐到 3.2.2；补 3.2.0 跳号说明和洄游曲线对照说明。
+
+**修：数据目录漂移（P1）**
+
+- 现象：路径里有 junction / 符号链接时，ROOT 会 resolve 到另一个位置，同一台机器凭空多出一个空脑；用户看到的是“记忆没了”，status 显示 0 条经历。
+- 现在：仓库里**已经有脑**才用仓库 state，否则一律用 ~/.feiyu-brain/state。
+- 新增 store.otherBrainRoots()：eiyu doctor 会报“另外还有鱼躺在…”，eiyu_status 也会提示“换启动目录/符号链接就会换一条鱼”。
+
+**修：测试与实现脱节**
+
+- 	est-persona-card 还按“没卡时 status 报错”断言，但 utoBirth 默认早已是 true。测试改为显式 utoBirth:false 测那条老路径。
+
+**增：记忆完整性回归**
+
+- scripts/test-memory-integrity.mjs：反复落盘 + 重启 5 次，检查年档不膨胀、无重复 id、重启能读回全部、重要记忆不被老化带走（8 项）。
+
+**增：注入分档（省 token，默认关闭行为不变）**
+
+- 新配置 `injectTier: 'full' | 'smart'`，默认 `full`（和老版本完全一致）。
+- `smart` 下：群里**没点名**的消息只注入「人设 + 想到的 + 心情」（约 200 字，省 40%~56%）；私聊、@她、文本里出现她名字（`roleCard` / 称呼）一律全量。
+- 新配置 `defaultAudience`：宿主不说场合时按什么算（`private` 默认 / `group` 给 QQ 群桥接）。
+- 顺手修：注入用的 cue 以前只有 `text`，`audience`/`isAtMe` 永远是默认值（群聊），`【意愿】` 因此算得不准。现在能从 `message.source` 推出场合，也会按名字判断有没有点名。
+- `feiyu_status` 多一行「注入 N 次全量 / M 次精简（已省 X 字）」。
+- 回归：`scripts/test-inject-tier.mjs` 9 项（默认、精简、点名、@、@别人、私聊、计数、没脑）。
+
+**接线**
+
+- lib/api.mjs：otherBrainRoots 归到 life 组，导出 250 个全部归组；docs/API.md 重生成。
+
+---
+
 ## 3.2.1（2026-12-12）
 
 > 3.2.1 已发布到 npm。本段里的每一条都已经在源码里跑通并有回归测试。

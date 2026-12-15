@@ -41,10 +41,8 @@ await t('学词要两个来源，一个不算', () => {
   assert.equal(two.learned, true);
 });
 
-await t('词表 10 个以下停在阶段一，够了才进阶段二', () => {
+await t('有词就进入阶段二（不再拿“10 个词”卡着）', () => {
   let v = {};
-  for (let i = 0; i < 9; i += 1) v = E.learn(v, `词${i}`, { pad: [0, 0, 0], sources: ['a', 'b'] }).vocab;
-  assert.equal(E.stageOf(v), 1);
   v = E.learn(v, '委屈', { pad: [-0.6, 0.3, -0.7], sources: ['a', 'b'] }).vocab;
   assert.equal(E.stageOf(v), 2);
 });
@@ -58,7 +56,7 @@ await t('3 个实例之后能自己归纳定义（阶段三）', () => {
   assert.equal(r.induced, true);
   assert.ok(r.definition.cause.includes('被污蔑'));
 
-  // 阶段三要同时满足：词够 10 个 + 有归纳出来的定义
+  // 阶段三：只要有一个词归纳出自己的定义，就进阶段三（不再要求 10 个词）
   let big = r.vocab;
   for (let i = 0; i < 10; i += 1) big = E.learn(big, `词${i}`, { pad: [0.5, 0.1, 0], sources: ['a', 'b'] }).vocab;
   assert.equal(E.stageOf(big), 3);
@@ -192,10 +190,10 @@ await t('feel 会写入 affect 和 PAD', () => {
   assert.equal(s.emotion.stage, 1);
 });
 
-await t('学两个词之后仍然只有阶段一（不足 10 个）', () => {
+await t('学两个词之后是阶段二（还没归纳定义）', () => {
   fy.learnEmotion('委屈', { pad: [-0.6, 0.3, -0.7], sources: ['user:a', 'douyin'] });
   fy.learnEmotion('生气', { pad: [-0.6, 0.8, 0.6], sources: ['user:a', '群聊'] });
-  assert.equal(fy.vocab().stage, 1);
+  assert.equal(fy.vocab().stage, 2);
 });
 
 await t('compact 能压出卡片', () => {

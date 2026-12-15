@@ -87,6 +87,26 @@ t('原则/观点会随时间衰减，不是只增不减', () => {
   ok(active.every((o) => Number(o.confidence) < 0.8), '观点没衰减');
 });
 
+t('观点命中时不再把构成它的原则重复注回来', () => {
+  const b = {
+    thinking: {
+      experiences: [],
+      principles: [
+        { id: 'p1', rule: '用口语连起来，别列点', scope: ['成说'], status: 'active', confidence: 0.7, evidence: [], count: 2 },
+        { id: 'p2', rule: '说短一点，别铺满', scope: ['成说'], status: 'active', confidence: 0.7, evidence: [], count: 2 },
+      ],
+      opinions: [{
+        id: 'op_restraint', axis: 'restraint', rule: '在「成说」这类情境里，她更愿意用口语连起来、别列点。',
+        scope: ['成说'], basis: ['p1', 'p2'], count: 2, confidence: 0.8, status: 'active', at: 1,
+      }],
+      metrics: {}, profile: {},
+    },
+  };
+  const out = T.retrieveThinking(b, '成说', 2);
+  ok(out.some((x) => x.id === 'op_restraint'), '观点没被选出');
+  ok(!out.some((x) => x.id === 'p1' || x.id === 'p2'), '观点已经包含的原则被重复注入');
+});
+
 console.log('\n── 多进程观点不丢 ──');
 
 const cases = [

@@ -177,14 +177,14 @@ await ta('没有角色卡（autoBirth 关）：给的是人话，不是堆栈', 
   if (!/角色卡|人设/.test(out.text)) throw new Error(`没有给角色卡引导：${out.text}`);
 });
 
-await ta('新装用户（autoBirth 默认开）：第一次 status 就出生默认卡', async () => {
+await ta('新装用户（autoBirth 打开）：第一次 status 就出生默认卡', async () => {
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'feiyu-autobirth-'));
   const modUrl = 'file:///' + path.join(process.cwd(), 'lib', 'dsh-plugin.mjs').replace(/\\/g, '/');
   const code = `
     try {
       const mod = await import(${JSON.stringify(modUrl)});
       const tools = [];
-      mod.apply({ tools: { register: (x) => tools.push(x) }, logger: {} }, { brainId: 'newfish', dataDir: ${JSON.stringify(empty)}, roleDir: ${JSON.stringify(path.join(empty, 'roles'))} });
+      mod.apply({ tools: { register: (x) => tools.push(x) }, logger: {} }, { brainId: 'newfish', dataDir: ${JSON.stringify(empty)}, roleDir: ${JSON.stringify(path.join(empty, 'roles'))}, autoBirth: true });
       const st = tools.find((x) => x.name === 'feiyu_status');
       const out = await st.execute({});
       console.log(JSON.stringify({ ok: out.ok, text: String(out.text ?? '').slice(0, 200) }));
@@ -206,14 +206,14 @@ await ta('新装用户（autoBirth 默认开）：第一次 status 就出生默�
   if (!fs.existsSync(path.join(empty, 'brains', 'newfish', 'brain.json'))) throw new Error('没落盘');
 });
 
-await ta('新装用户先说了话：默认卡出生后，第一次 init 带卡能直接换掉', async () => {
+await ta('新装用户先说了话：autoBirth 开启时默认卡出生后，第一次 init 带卡能直接换掉', async () => {
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'feiyu-replace-'));
   const modUrl = 'file:///' + path.join(process.cwd(), 'lib', 'dsh-plugin.mjs').replace(/\\/g, '/');
   const code = `
     try {
       const mod = await import(${JSON.stringify(modUrl)});
       const tools = [];
-      mod.apply({ tools: { register: (x) => tools.push(x) }, logger: {} }, { brainId: 'fresh', dataDir: ${JSON.stringify(empty)}, roleDir: ${JSON.stringify(path.join(empty, 'roles'))} });
+      mod.apply({ tools: { register: (x) => tools.push(x) }, logger: {} }, { brainId: 'fresh', dataDir: ${JSON.stringify(empty)}, roleDir: ${JSON.stringify(path.join(empty, 'roles'))}, autoBirth: true });
       const by = (n) => tools.find((x) => x.name === n);
       const born = await by('feiyu_status').execute({});
       const init = await by('feiyu_init').execute({ cardText: '你是阿铁，一条住机箱里的鱼。\\n## 性格\\n- 我嘴硬。', cardName: '阿铁' });

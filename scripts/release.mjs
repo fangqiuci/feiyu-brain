@@ -39,21 +39,12 @@ function sha256(file) {
 // 打包前先过发布门禁：红的包不许发出去
 // selftest/smoke/contract/thinking/dsh 这些以前不在门禁里，挂了也能发；现在必须全过。
 try {
-  const gates = [
-    'scripts/audit.mjs',
-    'scripts/check-api.mjs',
-    'scripts/test-schema-rc5.mjs',
-    'selftest.mjs',
-    'smoke.mjs',
-    'scripts/test-contract.mjs',
-    'scripts/test-thinking-deep.mjs',
-    'scripts/test-dsh-plugin.mjs',
-    'scripts/test-regressions-20261208.mjs',
-    'verify-package.mjs',
-  ];
-  for (const g of gates) execFileSync(process.execPath, [path.join(HERE, g)], { stdio: 'inherit' });
+  // 和 npm run verify 共用 scripts/run-suite.mjs；
+  // 新加的 scripts/test-*.mjs 自动进清单，不再出现"verify 红、门禁绿"。
+  const suite = path.join(HERE, 'scripts', 'run-suite.mjs');
+  execFileSync(process.execPath, [suite, 'release'], { stdio: 'inherit' });
 } catch {
-  console.error('✘ 发布门禁没过（audit / API / schema / selftest / smoke / contract / thinking / dsh / package），停止打包');
+  console.error('✘ 发布门禁没过（run-suite release：全部测试 + 验收 + 包内容自检），停止打包');
   process.exit(1);
 }
 

@@ -468,6 +468,7 @@ export function retrieveThinking(brain, cue = '', k = 3) {
     .sort((a, b) => b.score - a.score)
     .slice(0, 1);
   const principles = t.principles
+    .filter((p) => !opinions.some((x) => (x.o.basis ?? []).includes(p.id)))
     .filter((p) => p.status === 'active')
     .map((p) => {
       const hits = (p.scope ?? []).filter((g) => bigrams(cueText).has(g)).length;

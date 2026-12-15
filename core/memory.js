@@ -4,6 +4,7 @@
 // 核心：忘了就是真的没有（不是"想不起来"）。
 
 import { fitCurve, curveRetention, retentionWithGrace, tierOf as curveTier } from './decay-curve.js';
+import { redactSecrets } from './redact.js';
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -456,6 +457,9 @@ export function addEpisode(memory, episode, now = Date.now()) {
     longTerm: false,
     ...episode,
   };
+  // 凭据不进记忆（原话保留，只遮 token 本身）
+  if (typeof e.what === 'string') e.what = redactSecrets(e.what);
+  if (typeof e.evidence === 'string') e.evidence = redactSecrets(e.evidence);
   // 同一条不要记两遍：
   //   · 同 id（多进程合并 / 重放 / 重复 save 时最容易撞）
   //   · 同人同话且 10 秒内（同一条消息被 observe 两次，时间戳差几毫秒）
@@ -482,6 +486,8 @@ export function addImagination(memory, thought, now = Date.now()) {
     isReal: false, // 永久标记
     ...thought,
   };
+  if (typeof t.text === 'string') t.text = redactSecrets(t.text);
+  if (typeof t.what === 'string') t.what = redactSecrets(t.what);
   memory.imagination.push(t);
   return t;
 }

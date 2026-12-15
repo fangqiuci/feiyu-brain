@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { dataDir } from '../store.js';
+import { redactSecrets } from './redact.js';
 
 export const MEMORY_V2_VERSION = 1;
 const MAX_AUDIT = 500;
@@ -213,7 +214,7 @@ export function writeClaim(brain, claim = {}) {
   const at = Number(claim.at) || Date.now();
   const subject = clean(claim.subject ?? claim.who ?? '');
   const predicate = clean(claim.predicate ?? claim.key ?? '');
-  const value = normValue(claim.value ?? claim.text ?? '');
+  const value = redactSecrets(normValue(claim.value ?? claim.text ?? ''));
   if (!subject || !predicate || !value) {
     addAudit(s, { op: 'invalid', subject, predicate, value });
     return { ok: false, reason: 'subject/predicate/value 不能为空' };
@@ -266,7 +267,7 @@ export function writeClaim(brain, claim = {}) {
     subject,
     predicate,
     value,
-    text: clean(claim.text ?? value).slice(0, 240),
+    text: redactSecrets(clean(claim.text ?? value)).slice(0, 240),
     status: 'active',
     validFrom: at,
     validTo: null,
@@ -341,7 +342,7 @@ export function seedFromLegacy(brain, { maxEventsPerPerson = MAX_EVENTS_PER_PERS
     if (!who) continue;
     const p = ensurePerson(s, who, Number(e.at) || Date.now());
     if (!p) continue;
-    const text = clean(e.what).slice(0, 200);
+    const text = redactSecrets(clean(e.what)).slice(0, 200);
     if (!text) continue;
     if (p.events.some((x) => x.at === e.at && x.text === text)) continue;
     p.events.push({ at: Number(e.at) || Date.now(), text, source: 'legacy-episode' });
@@ -439,7 +440,7 @@ export function ingestObservation(brain, { who = '', text = '', at = Date.now(),
   if (personName) {
     const p = ensurePerson(s, personName, t);
     if (p && text) {
-      p.events.push({ at: t, text: clean(text).slice(0, 200) });
+      p.events.push({ at: t, text: redactSecrets(clean(text)).slice(0, 200) });
       if (p.events.length > MAX_EVENTS_PER_PERSON) p.events.splice(0, p.events.length - MAX_EVENTS_PER_PERSON);
     }
   }

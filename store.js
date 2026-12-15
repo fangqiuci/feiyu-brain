@@ -27,7 +27,56 @@ const IN_NODE_MODULES = /[\\/]node_modules[\\/]/.test(HERE);
 const USER_FALLBACK = path.join(os.homedir(), '.feiyu-brain');
 
 function defaultDataRoot() {
-  return IN_NODE_MODULES ? path.join(USER_FALLBACK, 'state') : path.join(ROOT, 'state');
+  const userState = path.join(USER_FALLBACK, 'state');
+  if (IN_NODE_MODULES) return userState;
+  // 仓库内开发：**仓库里已经有脑**才继续用仓库的 state（别搬家）；
+  // 否则用用户目录 —— 不能因为"从哪个目录启动 / 路径有没有符号链接"就换一条鱼。
+  // 这是真事：qq-bridge 的 plugins 是 junction，同一份代码从 C: 启动和从 D: 启动
+  // 会 resolve 出两个 ROOT，于是凭空多出一个空脑，用户看到的就是"记忆没了"。
+  const repoState = path.join(ROOT, 'state');
+  try {
+    const brains = path.join(repoState, 'brains');
+    if (fs.existsSync(brains) && fs.readdirSync(brains).length) return repoState;
+  } catch { /* 读不到就走用户目录 */ }
+  return userState;
+}
+
+/** 还有哪些别的数据目录里躺着鱼（多半是路径/符号链接漂出来的第二条） */
+function canonicalPath(p) {
+  try {
+    return fs.realpathSync.native ? fs.realpathSync.native(p) : fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+
+function samePath(a, b) {
+  const A = canonicalPath(a);
+  const B = canonicalPath(b);
+  return process.platform === 'win32' ? A.toLowerCase() === B.toLowerCase() : A === B;
+}
+
+export function otherBrainRoots() {
+  const cands = [path.join(USER_FALLBACK, 'state'), path.join(ROOT, 'state')];
+  const seen = new Set();
+  const out = [];
+  for (const c of cands) {
+    const r = path.resolve(c);
+    // junction / symlink 可能把两个路径指向同一个物理目录（本机就是
+    // ~/.feiyu-brain/state -> qq-bridge/state）。只比字符串会把同一条鱼
+    // 误报成"另外还有一条鱼"，所以这里必须按真实路径去重。
+    if (samePath(r, dataRoot)) continue;
+    const key = process.platform === 'win32' ? canonicalPath(r).toLowerCase() : canonicalPath(r);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    try {
+      const d = path.join(r, 'brains');
+      if (!fs.existsSync(d)) continue;
+      const ids = fs.readdirSync(d).filter((id) => fs.existsSync(path.join(d, id, 'brain.json')));
+      if (ids.length) out.push({ root: r, brains: ids });
+    } catch { /* 某个候选读不到就算了 */ }
+  }
+  return out;
 }
 
 function defaultRoleRoot() {
@@ -37,14 +86,18 @@ function defaultRoleRoot() {
 let dataRoot = process.env.FEIYU_DATA_DIR
   ? path.resolve(process.env.FEIYU_DATA_DIR)
   : defaultDataRoot();
+// 数据目录来源：env / explicit / 默认的 repo 或 user-home。
+// 以前没有记 explicit，宿主显式传 dataDir 时还会显示成 default:user-home。
+let dataSource = process.env.FEIYU_DATA_DIR ? 'env' : 'default';
 
 let roleRoot = process.env.FEIYU_ROLE_DIR
   ? path.resolve(process.env.FEIYU_ROLE_DIR)
   : defaultRoleRoot();
 
 /** 宿主指定数据目录（推荐显式设置，别依赖包位置）。 */
-export function setDataDir(dir) {
+export function setDataDir(dir, source = 'explicit') {
   dataRoot = path.resolve(dir);
+  dataSource = source;
 }
 
 export function dataDir() {
@@ -53,8 +106,14 @@ export function dataDir() {
 
 /** 数据目录是从哪来的：env / explicit / default */
 export function dataDirSource() {
+  if (dataSource === 'explicit') return 'explicit';
   if (process.env.FEIYU_DATA_DIR) return 'env:FEIYU_DATA_DIR';
-  return IN_NODE_MODULES ? 'default:user-home' : 'default:repo';
+  if (IN_NODE_MODULES) return 'default:user-home';
+  try {
+    const brains = path.join(ROOT, 'state', 'brains');
+    if (fs.existsSync(brains) && fs.readdirSync(brains).length) return 'default:repo';
+  } catch { /* 忽略 */ }
+  return 'default:user-home';
 }
 
 /** 装进 node_modules 且在写包里——这是要报警的情况 */

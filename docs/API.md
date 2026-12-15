@@ -1,10 +1,10 @@
-# API 边界（3.2.1）
+# API 边界（3.2.2）
 
 > 由 `node scripts/check-api.mjs --write` 生成，不要手改。
 
-共 246 个导出。
+共 250 个导出。
 
-## life（18）
+## life（19）
 
 出生、配置、数据目录、存/取整条鱼
 
@@ -27,23 +27,27 @@ api.life.ensureDefaultRoleCard
 api.life.roleDir
 api.life.runtimeOptions
 api.life.stuckOf
+api.life.otherBrainRoots
 ```
 
-## wake（13）
+## wake（16）
 
 唤醒：她此刻该带什么上下文
 
 ```
 api.wake.WAKE_SECTIONS
+api.wake.WAKE_STABLE_SECTIONS
 api.wake.brief
 api.wake.coverageOf
 api.wake.getBrief
+api.wake.hysteresisWindow
 api.wake.keywords
 api.wake.normalizeEvent
 api.wake.observe
 api.wake.shouldObserve
 api.wake.toCue
 api.wake.toObservation
+api.wake.wakeLayers
 api.wake.wakeLine
 api.wake.wakeParts
 api.wake.looksLikePromptNoise

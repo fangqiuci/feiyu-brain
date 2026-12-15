@@ -88,7 +88,7 @@ import {
 } from './core/apps.js';
 import {
   ROOT, loadBrain, saveBrain, scheduleSave, flushPending, appendAudit, readAudit, listBrains,
-  setDataDir, setRoleDir, dataDir, roleDir, brainDir, dataDirSource, isDataDirInsidePackage,
+  setDataDir, setRoleDir, dataDir, roleDir, brainDir, dataDirSource, isDataDirInsidePackage, otherBrainRoots,
   setEpisodeWindow, episodeWindow, readYear, listYears, rotateArchive, withLock, assertSafeBrainId,
   cardHash, readThinkingFile, writeThinkingFile, thinkingFile,
   appendYearShard,
@@ -99,7 +99,7 @@ const cache = new Map();
 
 /* 全局开关（configure 改） */
 let shadowMode = false;        // 影子模式：算但不写人设，全记进 shadow.jsonl
-let ttlPolicy = 'hard';        // hard | summarize | archive | off
+let ttlPolicy = 'curve';       // hard | summarize | archive | curve | off（10 年档默认 curve）
 let moodPolicy = 'brain';      // 情绪双源：brain（脑说了算）| host（宿主说了算）| blend（各一半）
 let compressDays = 90;          // 完整期：90 天没人提 → 压成卡片（10 年档）
 let forgetDays = 3650;          // 卡片期：10 年没人提 → 遗忘（10 年档）
@@ -4859,7 +4859,7 @@ export function createBrain(options = {}) {
   };
 }
 
-export { LABELS, listBrains, readAudit, addImagination, addEpisode };
+export { LABELS, listBrains, readAudit, addImagination, addEpisode, otherBrainRoots };
 export { flowLevel, flowName, styleVector };
 export { attribute } from './core/attribution.js';
 export { PATIENCE_DELTA, applyPatience, isOutburst, whimProbability, wakeReply, sampleStyle } from './core/derive.js';

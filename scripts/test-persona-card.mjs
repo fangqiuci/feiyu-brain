@@ -13,7 +13,7 @@ const tools = [];
 plugin.apply({
   tools: { register: (t) => { tools.push(t); return () => {}; } },
   logger: { info() {}, warn() {}, error() {} },
-}, { brainId: 'new', dataDir: tmp, roleDir: roles, mode: 'kernel' });
+}, { brainId: 'new', dataDir: tmp, roleDir: roles, mode: 'kernel', autoBirth: false });
 const by = Object.fromEntries(tools.map((t) => [t.name, t]));
 
 // 自动循环不能在没脑时 ensureBrain，否则用户还没 init 就被默认卡占住。
