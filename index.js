@@ -63,7 +63,7 @@ import {
   THINK_STATIC, THINK_LIMITS,
   coldStartDilemmas, coldStartFor as coldStartForRaw, absorbColdStart, migratePlan, migrateSubmit,
   thinkingMetrics, thinkingSummary, recordModel as recordModelRaw,
-  mergeThinking,
+  mergeThinking, noteThinkingOutcome as noteThinkingOutcomeCore,
   consolidate,
   reviewDraft,
   evolveThinking,
@@ -111,6 +111,7 @@ let briefRules = 0.25;   // 规章在 brief 里的配额；0 = 一条都不要  
 let maxEpisodes = 5000;        // 脑里最多存多少条，超了最老的压卡片
 let thinkingPolicy = 'standard'; // compact 1 / standard 2 / deep 3 条动态规则
 const THINKING_MAX_CHARS = 180;  // 静态协议 + 动态规则硬上限，避免 thinking 和 persona 抢预算
+const MEMORY_WAKE_MAX_CHARS = 220; // 「想到的」注入上限：保留高优先级记忆，避免挤满唤醒预算
 
 function nowMs() {
   return Date.now();
@@ -458,6 +459,7 @@ export function birth({ id = DEFAULT_ID, relation = 'parent', address = '', card
   brain.self.narrative = `我还是那个${traits.嘴硬 > 0.6 ? '嘴硬' : '爱较真'}的${card.name}`;
   refreshBrief(brain);
 
+  brain.meta.traitHintsUnknown = badHints.map((h) => `${h.name}=${h.raw}`).slice(0, 20);
   if (badHints.length) {
     appendAudit(id, { kind: 'trait-hint-unknown', hints: badHints.map((h) => h.name + '=' + h.raw) });
     logOnce('[brain] 卡里这些手写特质认不出，已忽略：' + badHints.map((h) => h.name + '=' + h.raw).join('、') + '（写数字 0~1 或 高/中/低）');
@@ -713,7 +715,7 @@ function calendarWakeLines(brain, cue = '', now = nowMs()) {
   return seg;
 }
 
-export const WAKE_SECTIONS = ['persona', 'install', 'self', 'elsewhere', 'desire', 'thought', 'hunger', 'voice', 'thinking', 'time', 'today', 'ask', 'emotionAsk', 'wants', 'expect', 'threads', 'relation', 'bond', 'concept', 'flow', 'body', 'mood', 'recent', 'memory', 'exchange', 'search', 'stuck'];
+export const WAKE_SECTIONS = ['persona', 'install', 'self', 'coldStart', 'elsewhere', 'desire', 'thought', 'hunger', 'voice', 'thinking', 'time', 'today', 'ask', 'emotionAsk', 'wants', 'expect', 'threads', 'relation', 'bond', 'concept', 'flow', 'body', 'mood', 'recent', 'memory', 'exchange', 'search', 'stuck'];
 
 /**
  * 唤醒拆两层：**稳定前缀**（人设 + 思维协议，跨轮不变，可缓存）和**易变尾部**
@@ -754,7 +756,7 @@ export function hysteresisWindow(messages, { keep = 8, max = 16 } = {}) {
   return list;
 }
 /** 预算不够时的砍法：越靠后越先砍。thinking 紧跟身份，且不参与预算裁剪。 */
-const WAKE_PRIORITY = ['persona', 'install', 'self', 'elsewhere', 'thinking', 'time', 'today', 'ask', 'emotionAsk', 'desire', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'concept', 'bond', 'memory', 'recent', 'mood', 'flow', 'exchange', 'body', 'search', 'stuck'];
+const WAKE_PRIORITY = ['persona', 'self', 'elsewhere', 'thinking', 'install', 'coldStart', 'time', 'today', 'ask', 'emotionAsk', 'desire', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'concept', 'bond', 'memory', 'recent', 'mood', 'flow', 'exchange', 'body', 'search', 'stuck'];
 
 /**
  * 把唤醒拆成两块：身份（人设卡+此刻）和判断（思维层）。
@@ -767,7 +769,8 @@ export function wakeParts(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
     : WAKE_SECTIONS.filter((x) => x !== 'thinking');
   const identity = wakeLine(id, eventOrCue, { ...opts, sections: all.length ? all : ['persona'] });
   const cue = eventOrCue?.who !== undefined ? eventOrCue : toCue(eventOrCue);
-  const text = typeof cue === 'string' ? cue : (cue?.text ?? cue?.words ?? '');
+  const text = typeof cue === 'string' ? cue
+    : (Array.isArray(cue?.words) ? (cue?.text || cue.words.join(' ')) : (cue?.text ?? cue?.words ?? ''));
   const th = thinkingSection(b, text, { limit: THINK_LIMITS[thinkingPolicy] ?? 2 });
   const dynamic = th.text.replace(/^【她的思维】\s*\n?/, '').trim();
   const thinking = clipThinking(THINK_STATIC + (dynamic ? '\n' + dynamic : ''));
@@ -830,6 +833,21 @@ function clipThinking(text) {
   return s.slice(0, THINKING_MAX_CHARS - 1).trimEnd() + '…';
 }
 
+/** 记忆段只做注入裁剪，不改 memory 本体；按整行截，优先保留纲/人物/近期。 */
+function clipMemoryForWake(text, max = MEMORY_WAKE_MAX_CHARS) {
+  const s = String(text ?? '').trim();
+  if (s.length <= max) return s;
+  const out = [];
+  let used = 0;
+  for (const line of s.split('\n')) {
+    const add = line.length + (out.length ? 1 : 0);
+    if (used + add > max) break;
+    out.push(line);
+    used += add;
+  }
+  return out.length ? out.join('\n') : s.slice(0, max);
+}
+
 export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   const brain = ensureBrain(id);
   bumpHost(brain, 'wake');
@@ -856,11 +874,8 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
 
   // 安装后给 DSH/用户看一次：宿主 profile 调参不在 npm 包里。
   try {
-    if (want.has('install') && budget >= 300 && !brain.meta?.installNoticeSeen && process.env.FEIYU_NO_INSTALL_NOTICE !== '1') {
-      seg.install = '【安装提示】这是一项可选的 DSH 省 token 设置：限制长会话和大工具输出，不改鱼脑记忆与人格。它不随 npm 包自动生效，需安装助手按 docs/INSTALL-DSH-TOKEN.md 配置；不配不会弄坏鱼，只是省 token 少一半。';
-      brain.meta = brain.meta ?? {};
-      brain.meta.installNoticeSeen = true;
-      scheduleSave(brain);
+    if (want.has('install') && !brain.meta?.installNoticeSeen && process.env.FEIYU_NO_INSTALL_NOTICE !== '1') {
+      seg.install = '【安装提示】可选省 token 设置：按 docs/INSTALL-DSH-TOKEN.md 配；不配不影响鱼，只是更费 token。';
     }
   } catch { /* 提示失败不影响唤醒 */ }
 
@@ -877,6 +892,21 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   // 「我是谁」——会跟着经历长的那一句
   const nar = brain.self?.narrativeText ?? brain.self?.narrative;
   if (nar) seg.self = `【我是谁】${nar}`;
+
+  // 冷启动没答完时提醒宿主：这是她长初始倾向的入口，不是摆设。
+  try {
+    const cs = brain.thinking?.coldStart;
+    let dilemmas = Array.isArray(cs?.dilemmas) ? cs.dilemmas : [];
+    if (!dilemmas.length) dilemmas = coldStartDilemmas(brain);
+    const answers = Array.isArray(cs?.answers) ? cs.answers : [];
+    const doneId = new Set(answers.map((a) => String(a?.id ?? '')).filter(Boolean));
+    const doneScene = new Set(answers.map((a) => String(a?.scene ?? '')).filter(Boolean));
+    const pending = dilemmas.filter((d) => !doneId.has(String(d?.id ?? ''))
+      && !doneScene.has(String(d?.scene ?? '')) && !doneScene.has(String(d?.ask ?? '')));
+    if (pending.length) {
+      seg.coldStart = `【冷启动】还有 ${pending.length} 道题没答；feiyu_coldstart 取题/交答复。`;
+    }
+  } catch { /* 冷启动读失败不影响唤醒 */ }
 
   // 平台记忆：她在 QQ/抖音看到的，回到别的平台也能浮上来，不再“得自己调”。
   try {
@@ -901,7 +931,8 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   // 时间 / 节日：只在跨天、时间过期或用户问时间时出现，避免每轮烧 token
   if (want.has('time') || want.has('today') || want.has('ask')) {
     try {
-      const cueText = typeof eventOrCue === 'string' ? eventOrCue : (eventOrCue?.text ?? eventOrCue?.words ?? '');
+      const cueText = typeof eventOrCue === 'string' ? eventOrCue
+        : (eventOrCue?.text ?? (Array.isArray(eventOrCue?.words) ? eventOrCue.words.join(' ') : (eventOrCue?.words ?? '')));
       const cal = calendarWakeLines(brain, cueText, at);
       for (const k of ['time', 'today', 'ask']) {
         if (want.has(k) && cal[k]) seg[k] = cal[k];
@@ -992,7 +1023,8 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
     if (want.has('thinking')) {
       const model = String(opts?.model ?? eventOrCue?.model ?? '');
       const rec = model ? recordModelRaw(brain, model) : { changed: false };
-      const cueText = typeof cue === 'string' ? cue : (cue?.text ?? cue?.words ?? '');
+      const cueText = typeof cue === 'string' ? cue
+        : (cue?.text ?? (Array.isArray(cue?.words) ? cue.words.join(' ') : (cue?.words ?? '')));
       const th = thinkingSection(brain, cueText, { limit: THINK_LIMITS[thinkingPolicy] ?? 2 });
       const dynamic = th.text.replace(/^【她的思维】\s*\n?/, '').trim();
       seg.thinking = clipThinking(THINK_STATIC + (dynamic ? '\n' + dynamic : ''));
@@ -1077,7 +1109,7 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
     const hit = retrieve(cue, memForHit, {
       ...(Number.isFinite(opts?.retrievalMaxItems) ? { maxItems: Math.max(1, Math.floor(opts.retrievalMaxItems)) } : {}),
     });
-    if (hit.text) seg.memory = `【想到的】\n${String(hit.text).slice(0, 320)}`;
+    if (hit.text) seg.memory = `【想到的】\n${clipMemoryForWake(hit.text)}`;
 
     // memoryV2：shadow 只记录对比，不改她说话；active 才替换记忆段。
     const v2mode = opts?.memoryV2Mode ?? memoryV2Mode(brain);
@@ -1107,7 +1139,7 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
           active: v2mode === 'active',
         };
         if (v2mode === 'active' && v2.claims >= 2 && opts?.memoryV2Active !== false && relevantText) {
-          seg.memory = `【想到的】\n${relevantText.slice(0, 320)}`;
+          seg.memory = `【想到的】\n${clipMemoryForWake(relevantText)}`;
         }
       } catch (e) { logOnce('[brain] memoryV2 唤醒对比失败（已忽略）：' + (e?.message ?? e)); }
     }
@@ -1151,6 +1183,11 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
     out.push(text);
     used += text.length;
   }
+  if (out.some((x) => String(x).startsWith('【安装提示】'))) {
+    brain.meta = brain.meta ?? {};
+    brain.meta.installNoticeSeen = true;
+    scheduleSave(brain);
+  }
   return out.join('\n');
 }
 
@@ -1192,7 +1229,37 @@ export function looksLikePromptNoise(text = '') {
   return false;
 }
 
+function recordObservePerf(id, t0) {
+  try {
+    const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+    const b = ensureBrain(id);
+    b.meta = b.meta ?? {};
+    const p = b.meta.observePerf && typeof b.meta.observePerf === 'object' ? b.meta.observePerf : { count: 0, totalMs: 0, maxMs: 0, samples: [] };
+    p.count = Number(p.count ?? 0) + 1;
+    p.totalMs = Number((Number(p.totalMs ?? 0) + ms).toFixed(3));
+    p.lastMs = Number(ms.toFixed(3));
+    p.maxMs = Number(Math.max(Number(p.maxMs ?? 0), ms).toFixed(3));
+    const samples = Array.isArray(p.samples) ? p.samples : [];
+    samples.push(Number(ms.toFixed(3)));
+    p.samples = samples.slice(-200);
+    const sorted = p.samples.slice().sort((a, b2) => a - b2);
+    p.avgMs = Number((p.totalMs / p.count).toFixed(3));
+    p.p95Ms = Number((sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * 0.95) - 1))] ?? ms).toFixed(3));
+    b.meta.observePerf = p;
+    scheduleSave(b);
+  } catch { /* 耗时统计失败不影响 observe */ }
+}
+
 export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
+  const t0 = process.hrtime.bigint();
+  try {
+    return observeCore(id, event, opts);
+  } finally {
+    recordObservePerf(id, t0);
+  }
+}
+
+function observeCore(id = DEFAULT_ID, event = {}, opts = {}) {
   const brain = ensureBrain(id);
   bumpHost(brain, 'observe');
   const at = nowMs();
@@ -2643,7 +2710,8 @@ export function importRoleCard(id = DEFAULT_ID, cardText, { name = 'imported', s
     source: brain.persona.source ?? null,
   };
 
-  const { traits, units } = birthFromCard(String(cardText));
+  const { traits, units, traitHints } = birthFromCard(String(cardText));
+  const badHints = (traitHints ?? []).filter((h) => h.value === null);
   const hash = crypto.createHash('sha1').update(String(cardText)).digest('hex').slice(0, 12);
   const prevCardText = String(brain.persona?.cardText ?? '');
   const prevHash = cardHash(prevCardText);
@@ -2672,8 +2740,14 @@ export function importRoleCard(id = DEFAULT_ID, cardText, { name = 'imported', s
   }
   brain.self.style = styleVector(traits);
   brain.self.styleName = dominantStyle(brain.self.style);
+  brain.meta = brain.meta ?? {};
+  brain.meta.traitHintsUnknown = badHints.map((h) => `${h.name}=${h.raw}`).slice(0, 20);
 
   refreshBrief(brain);
+  if (badHints.length) {
+    appendAudit(id, { kind: 'trait-hint-unknown', hints: badHints.map((h) => `${h.name}=${h.raw}`) });
+    logOnce('[brain] 卡里这些手写特质认不出，已忽略：' + badHints.map((h) => `${h.name}=${h.raw}`).join('、') + '（写数字 0~1 或 高/中/低）');
+  }
   saveBrain(brain);
   appendAudit(id, { kind: 'import-card', name, hash, units: units.length, prevUnits: prev.units });
 
@@ -4501,6 +4575,17 @@ export function thinkFor(id = DEFAULT_ID, text = '') {
     hits: th.hits,
     empty: Boolean(th.empty),
   };
+}
+
+/** 没有 draft 的宿主也能把“这轮撞没撞规则”反馈回思维层。 */
+export function noteThinkingOutcome(id = DEFAULT_ID, text = '', { now = nowMs() } = {}) {
+  const b = ensureBrain(id);
+  const r = noteThinkingOutcomeCore(b, { text, now });
+  if (r?.ok) {
+    saveBrain(b);
+    writeThinkingFile(b.id, b.thinking, { merge: true });
+  }
+  return r;
 }
 
 /** 冷启动：从她的人设卡矛盾点生成两难（不是固定题库） */

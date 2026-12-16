@@ -50,7 +50,6 @@
         tools:
           - init
           - status
-          - wake
           - observe
           - tick
           - feel

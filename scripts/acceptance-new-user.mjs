@@ -1,4 +1,4 @@
-// 3.2.2 新用户安装验收：从解压包开始，模拟"刚装好、还没有鱼"的完整第一天。
+// 3.2.3 新用户安装验收：从解压包开始，模拟"刚装好、还没有鱼"的完整第一天。
 //
 //   PKG=<解压包目录> node acceptance-321.mjs
 //
@@ -53,7 +53,7 @@ function freshPlugin(tag, { roles = null, autoBirth = true, mode = 'full' } = {}
 section('1. 包完整性（新用户拿到的压缩包）');
 {
   const pj = JSON.parse(fs.readFileSync(path.join(PKG, 'package.json'), 'utf8'));
-  ok('package.json 是 feiyu-brain 3.2.2', pj.name === 'feiyu-brain' && pj.version === '3.2.2', pj.name + '@' + pj.version);
+  ok('package.json 是 feiyu-brain 3.2.3', pj.name === 'feiyu-brain' && pj.version === '3.2.3', pj.name + '@' + pj.version);
   ok('零运行依赖', !pj.dependencies || Object.keys(pj.dependencies).length === 0);
   ok('声明 Node >= 20', String(pj.engines?.node || '').includes('20'), pj.engines?.node);
   ok('DSH bundle 补丁入口存在', pj.dsh?.bundle?.patch === './cordis.patch.yml' && fs.existsSync(path.join(PKG, 'cordis.patch.yml')));
@@ -364,7 +364,7 @@ section('12. README 承诺');
   ok('写了 Node ≥ 20 / 零依赖', readme.includes('Node ≥ 20') && readme.includes('零依赖'));
   ok('写了新装自动出生 + autoBirth:false', readme.includes('autoBirth') && readme.includes('小鲸鱼'));
   ok('写了老鱼不会被默认卡覆盖', readme.includes('老鱼') && readme.includes('不会被默认卡覆盖'));
-  ok('README 写当前补丁版和上一公开版', readme.includes('3.2.2') && readme.includes('3.2.1'));
+  ok('README 写当前补丁版和上一公开版', readme.includes('3.2.3') && readme.includes('3.2.2'));
 }
 
 console.log('\n' + '─'.repeat(44));
@@ -373,5 +373,5 @@ if (fails.length) {
   for (const f of fails) console.log('  ✘ ' + f);
   process.exit(1);
 }
-console.log('3.2.2 新用户安装验收通过 ✔');
+console.log('3.2.3 新用户安装验收通过 ✔');
 process.exit(0);

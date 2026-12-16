@@ -2,6 +2,32 @@
 
 从 1.6.0 到 3.0.0。
 
+> 版本说明：**3.2.0** 是内部预测号，未发布 npm / GitHub；内容已并入 **3.2.1**。**3.2.1** 是上一公开版。**3.2.2** 是 3.2.1 的修复补丁（已发布）。**3.2.3** 是在 3.2.2 上的思维逻辑补丁（2026-12-16）。
+>
+> **3.2.0 为什么没发**：3.2.0 只是内部预测号，没有形成独立可发布包；它的改动直接并入 3.2.1。因此 npm/GitHub 上没有 3.2.0 tag/tarball，不是漏发，也没有单独回滚。
+
+---
+
+## 3.2.3（2026-12-16）
+
+> 在 3.2.2 上只调整思维逻辑；不含德行/幻想推演/自我想象。
+
+- `retrieveThinking` 的规则去重改为按归一化文本（去空白/标点）判断，不再只比原字符串。
+- 观点命中后，组成它的原则不再重复注入（3.2.2 已含，3.2.3 继续保留）。
+- 给「经验」至少留一格预算：`standard=2` 时观点/原则不能把两条经验都挤掉；没有经验时才用规则填满。
+- 补 `test-opinions` 回归：观点不重复原则、经验预算不被吃光。
+- 结果反馈：`learnTurn` / `noteThinkingOutcome` 把 adherence wins/losses 写回置信度（+0.02 / -0.05；累计 loss 且 confidence <0.35 会 stale）。
+- 检索：上一轮话题进入 `contextCue`；wins/losses 参与排序；`reviewDraft` 纳入观点。
+- DSH 插件：`assistant-stream` + `turn-stopping` 自动做“没有 draft”的结果反馈，不伪造经验。
+- 冷启动未答完时在唤醒里提醒（`【冷启动】`）；答完不再提醒。
+- 反例 `antiCases`：规则 loss 记触发 cue，同 cue 只降分不永久屏蔽；win 清反例；优先级 观点 > 原则 > 经验。
+- 模型变化时自动生成回放计划（`profile.replay`，最多 12 条），唤醒提示等宿主校准。
+- 省 token：memory 注入段 320→220 整行裁剪（不改 memory 本体）；冷启动提醒去掉长题面（80→约38）；安装提示缩成短句；DSH 默认白名单去掉冗余 `wake`；诊断工具描述缩短。
+- 门禁：把 `verify-package.mjs` 放进包 files，包内 `run-suite release` 不再找不到模块；`toCue` 支持字符串；无情境命中不靠 confidence 强塞经验；antiCases 改降分并在 win 时清；`noteThinkingOutcome` 重复帧幂等。
+- 安装提示不再用 budget≥300 的假门槛；只有真正进入本次唤醒才写 installNoticeSeen。
+- 诊断可见性：认不出的手写特质写入 `brain.meta.traitHintsUnknown`，doctor 和面板都可看见；`observe` 记录最近 200 次耗时（avg/P95），doctor 报出来。
+- 发布门禁：正式版本文档里“当前版本号 + 未发布/待发布”会被 `sync-docs` 直接拦下；`release` 不再吞掉 `sync-docs` 失败。
+
 ---
 
 ## 3.2.2（2026-12-15）
@@ -23,11 +49,11 @@
 
 - 现象：路径里有 junction / 符号链接时，ROOT 会 resolve 到另一个位置，同一台机器凭空多出一个空脑；用户看到的是“记忆没了”，status 显示 0 条经历。
 - 现在：仓库里**已经有脑**才用仓库 state，否则一律用 ~/.feiyu-brain/state。
-- 新增 store.otherBrainRoots()：eiyu doctor 会报“另外还有鱼躺在…”，eiyu_status 也会提示“换启动目录/符号链接就会换一条鱼”。
+- 新增 store.otherBrainRoots()：feiyu doctor 会报“另外还有鱼躺在…”，feiyu_status 也会提示“换启动目录/符号链接就会换一条鱼”。
 
 **修：测试与实现脱节**
 
-- 	est-persona-card 还按“没卡时 status 报错”断言，但 utoBirth 默认早已是 true。测试改为显式 utoBirth:false 测那条老路径。
+- test-persona-card 还按“没卡时 status 报错”断言，但 autoBirth 默认早已是 true。测试改为显式 autoBirth:false 测那条老路径。
 
 **增：记忆完整性回归**
 
@@ -549,8 +575,8 @@ preset apps=bilibili,zhihu,music → 点名
 
 ### ⑳ 并发学习与分支
 
-- **并发学习不再丢**：learnTurn 写 	hinking.json 时按本次增量合并 counters，并按 id 并集合并经验；10 进程 ×20 轮实测 200/200。
-- **同场景相反做法保留**：同一规则、不同说法存进 ariants，唤醒显示「两种都行」；不再被合并抹平。
+- **并发学习不再丢**：learnTurn 写 thinking.json 时按本次增量合并 counters，并按 id 并集合并经验；10 进程 ×20 轮实测 200/200。
+- **同场景相反做法保留**：同一规则、不同说法存进 variants，唤醒显示「两种都行」；不再被合并抹平。
 - **自愈回写**：坏主档 + 好备份后，wake 即写回可解析主档（新增断言）。
 
 

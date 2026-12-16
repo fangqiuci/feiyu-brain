@@ -1,5 +1,18 @@
 # Token 暴涨审计（鱼脑/插件侧）
 
+## 3.2.3 实测（2026-12-16）
+
+- 3.2.3 full wake：703 字（budget 700 软上限）；stable 249 / volatile 514；short 197；budget 450 时 445。
+- 当前鱼状态：memory 272、persona 176、coldStart 80、thinking 72、recent 38、hunger 27、body 24、mood 20、desire 19、self 15、bond 11。
+- 本机 DSH 会话：685 轮 / 7852 请求；平均上下文 340k、峰值 849k；固定 48.8k/请求（system 18.2k + tools 30.6k）；18 次压缩。
+- KV：cacheRead 3.520B / uncached input 22.4M；命中率 99.37%（最近 300 次 99.05%）。
+- 鱼脑 snapshot：250 次，平均 640 字；总计 160k 字 ≈ 61.5k token；运行时上下文总计 341k 字。
+- 3.2.3 省 token 后：memory 注入 272→171、coldStart 80→38、install 128→约55；full 实测 703→621 字。
+
+> 结论：KV 命中已经很高，主要成本是会话历史、工具 schema、请求次数和工具结果；
+> 鱼脑侧优先砍重复/低价值文本，不动记忆本体，不把动态思维放进稳定 system。
+> reasoning effort 不默认调整：它直接换回答质量，属于用户按需取舍；本次没有强制降档。
+
 > 先给结论：
 >
 > **鱼脑每步固定注入约 670 字，不会自己把会话撑到 50 万。**

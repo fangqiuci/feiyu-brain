@@ -12,6 +12,25 @@ const run = (file) => {
 };
 
 const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+// 正式版本（非 beta）不能在 README/OVERVIEW/ARCH/CHANGELOG 里还挂着“未发布/待发布”，
+// 否则发布后包内文案自相矛盾。beta 版本保留“未发布”是事实，不拦。
+if (!String(pkg.version).includes('-')) {
+  const releaseFiles = ['README.md', 'docs/OVERVIEW.md', 'docs/ARCHITECTURE.md', 'docs/CHANGELOG.md'];
+  const bad = [];
+  const esc = String(pkg.version).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const unreleased = new RegExp(`${esc}[^\\n]{0,80}(未发布|待发布)`);
+  for (const f of releaseFiles) {
+    if (!fs.existsSync(f)) continue;
+    const lines = fs.readFileSync(f, 'utf8').split(/\r?\n/);
+    lines.forEach((line, i) => {
+      if (unreleased.test(line)) bad.push(`${f}:${i + 1}`);
+    });
+  }
+  if (bad.length) {
+    console.error('✘ 发布版本文档仍写着未发布/待发布：\n  ' + bad.join('\n  '));
+    process.exit(1);
+  }
+}
 const selftest = Number((run('selftest.mjs').match(/通过 (\d+) 项/) || [])[1] || 0);
 const contract = Number((run('scripts/test-contract.mjs').match(/（(\d+)\/\d+）/) || [])[1] || 0);
 const serve = Number((run('scripts/test-serve.mjs').match(/通过 (\d+) 项/) || [])[1] || 0);

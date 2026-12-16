@@ -196,7 +196,7 @@ export function learnTurn(brain, { draft = '', final = '', scene = '', who = '',
   // 思维是否真的被采纳：只对“上一轮实际注入的、机器可判的规则”做核对。
   // 日志分开记：conflict（撞规则）/ clean（没撞）/ empty（没动态规则）/ stale（超过核对窗口）。
   const lastThink = brain.meta?.lastThinking;
-  if (f && lastThink) {
+  if (f && lastThink && !lastThink.outcomeAt) {
     const rules = Array.isArray(lastThink.rules) ? lastThink.rules.map(String) : [];
     const fresh = Date.now() - Number(lastThink.at ?? 0) < 10 * 60 * 1000;
     t.adherenceLog = Array.isArray(t.adherenceLog) ? t.adherenceLog : [];
@@ -214,15 +214,15 @@ export function learnTurn(brain, { draft = '', final = '', scene = '', who = '',
         m.adherenceTurns = Number(m.adherenceTurns ?? 0) + 1;
         if (bad.length) {
           m.adherenceLosses = Number(m.adherenceLosses ?? 0) + 1;
-          for (const e of t.experiences) {
-            if (e.status === 'active' && injected.has(String(e.move))) e.losses = Number(e.losses ?? 0) + 1;
-          }
         } else {
           m.adherenceWins = Number(m.adherenceWins ?? 0) + 1;
-          for (const e of t.experiences) {
-            if (e.status === 'active' && injected.has(String(e.move))) e.wins = Number(e.wins ?? 0) + 1;
-          }
         }
+        applyRuleFeedback(brain, rules, {
+          bad: new Set(bad.map((c) => String(c.rule))),
+          at: Date.now(),
+          cue: lastThink.cue,
+          text: f,
+        });
         t.adherenceLog.push({
           at: Date.now(),
           cue: String(lastThink.cue ?? '').slice(0, 60),
@@ -455,13 +455,27 @@ export function consolidateOpinions(brain) {
 /* ── 检索 / 唤醒段 ───────────────────────────────────── */
 export function retrieveThinking(brain, cue = '', k = 3) {
   const t = initThinking(brain);
-  const cueText = typeof cue === 'string' ? cue : (cue?.text ?? cue?.words ?? '');
+  const cueText = typeof cue === 'string' ? cue
+    : (Array.isArray(cue) ? cue.join(' ') : (cue?.text ?? (Array.isArray(cue?.words) ? cue.words.join(' ') : (cue?.words ?? ''))));
+  // 不只盯当前一句：上一轮的话题也算上下文，短句/省略句更容易命中。
+  const contextCue = [cueText, brain?.meta?.lastTurn?.scene].filter(Boolean).join(' ');
+  const cueGrams = bigrams(contextCue);
+  const normRule = (x) => String(x?.rule ?? x?.move ?? x?.id ?? '')
+    .toLowerCase().replace(/[\s，。！？、,.!?；;：:"'「」（）()]/g, '');
+  const outcomeOf = (x) => Math.max(-0.2, Math.min(0.2, (Number(x?.wins ?? 0) - Number(x?.losses ?? 0) * 1.5) * 0.01));
+  // 反例只降分，不做永久硬屏蔽：硬屏蔽会让规则永远拿不到 win，越撞越空。
+  const antiPenalty = (x) => {
+    const hits = (Array.isArray(x?.antiCases) ? x.antiCases : [])
+      .filter((a) => a?.cue && sim(contextCue, a.cue) >= 0.7).length;
+    return Math.min(0.25, hits * 0.08);
+  };
   const opinions = t.opinions
     .filter((o) => o.status === 'active')
     .map((o) => {
-      const hits = (o.scope ?? []).filter((g) => bigrams(cueText).has(g)).length;
+      const hits = (o.scope ?? []).filter((g) => cueGrams.has(g)).length;
       if (!hits) return null;
-      return { kind: 'opinion', o, score: Number(o.confidence ?? 0.5) * 0.9 + hits * 0.35 };
+      // 显式优先级：观点 > 原则 > 经验；优先级只作为小权重，不压过真实命中/置信。
+      return { kind: 'opinion', o, score: Number(o.confidence ?? 0.5) * 0.9 + hits * 0.35 + outcomeOf(o) + 0.05 - antiPenalty(o) };
     })
     .filter(Boolean)
     .filter((x) => x.score >= 0.75)
@@ -471,44 +485,80 @@ export function retrieveThinking(brain, cue = '', k = 3) {
     .filter((p) => !opinions.some((x) => (x.o.basis ?? []).includes(p.id)))
     .filter((p) => p.status === 'active')
     .map((p) => {
-      const hits = (p.scope ?? []).filter((g) => bigrams(cueText).has(g)).length;
+      const hits = (p.scope ?? []).filter((g) => cueGrams.has(g)).length;
       if (!hits) return null; // 情境没命中，不硬塞
-      return { kind: 'principle', p, score: Number(p.confidence ?? 0.5) * 0.8 + hits * 0.3 };
+      return { kind: 'principle', p, score: Number(p.confidence ?? 0.5) * 0.8 + hits * 0.3 + outcomeOf(p) + 0.03 - antiPenalty(p) };
     })
     .filter(Boolean)
     .filter((x) => x.score >= 0.6)
     .sort((a, b) => b.score - a.score)
     .slice(0, Math.min(3, k));
   const picked = [...opinions.map((x) => x.o), ...principles.map((x) => x.p)];
+  // 观点不是“只按 basis id 去重”：同名经验、basis 原则的证据经验也要压掉。
+  // 否则观点命中后，原则被过滤掉了，一条同名经验会补上来，等于没省。
+  const opinionRules = opinions.map((x) => normRule(x.o)).filter((x) => x.length >= 4);
+  const opinionBasisRules = new Set();
+  const opinionEvidenceIds = new Set();
+  for (const x of opinions) {
+    for (const pid of x.o.basis ?? []) {
+      const p = t.principles.find((z) => z.id === pid);
+      if (p?.rule) opinionBasisRules.add(normRule(p));
+      for (const eid of p?.evidence ?? []) opinionEvidenceIds.add(eid);
+      if (pid) opinionBasisRules.add(normRule({ id: pid }));
+    }
+  }
+  const coveredByOpinion = (x) => {
+    if (x?.id && opinionEvidenceIds.has(x.id)) return true;
+    const key = normRule(x);
+    if (!key) return false;
+    if (opinionBasisRules.has(key)) return true;
+    return opinionRules.some((r) => r.includes(key) || key.includes(r));
+  };
   const seen = new Set();
   const uniq = picked.map((x) => (x.axis && x.rule && !x.move
     ? { ...x, rule: cleanScopeRule(x.rule, x.scope) }
-    : x)).filter((x) => { const key = String(x.rule ?? x.move ?? x.id ?? '').trim(); if (seen.has(key)) return false; seen.add(key); return true; });
+    : x)).filter((x) => {
+      const key = normRule(x);
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
   if (uniq.length) {
-    const rest = retrieveExperiences(brain, cueText, Math.max(0, k - uniq.length));
+    // 给"经验"留至少一格：观点/原则很会命中，不能把标准预算全吃光。
+    // 只有真的捞到经验时才让位，避免无经验时白白空一格。
+    const restAll = retrieveExperiences(brain, contextCue, k).filter((x) => !coveredByOpinion(x));
+    const reserveExp = k >= 2 && restAll.length > 0;
+    const selected = uniq.slice(0, Math.max(0, reserveExp ? k - 1 : k));
+    const restSelected = restAll.slice(0, Math.max(0, k - selected.length));
     const out = [], seenOut = new Set();
-    for (const x of [...uniq, ...rest]) {
-      const key = String(x.rule ?? x.move ?? x.id ?? '').trim();
-      if (seenOut.has(key)) continue;
+    for (const x of [...selected, ...restSelected]) {
+      const key = normRule(x);
+      if (!key || seenOut.has(key)) continue;
       seenOut.add(key);
       out.push(x);
     }
     return out.slice(0, k);
   }
-  return retrieveExperiences(brain, cueText, k);
+  return retrieveExperiences(brain, contextCue, k);
 }
 function retrieveExperiences(brain, cue = '', k = 3) {
   const t = initThinking(brain);
-  const text = typeof cue === 'string' ? cue : (cue?.text ?? cue?.words ?? '');
+  const text = typeof cue === 'string' ? cue
+    : (Array.isArray(cue) ? cue.join(' ') : (cue?.text ?? (Array.isArray(cue?.words) ? cue.words.join(' ') : (cue?.words ?? ''))));
   const now = Date.now();
   const scored = [];
   for (const e of t.experiences) {
     if (e.status !== 'active') continue;
     const s1 = sim(text, e.scene) * 2;
     const s2 = (e.keys ?? []).filter((g) => bigrams(text).has(g)).length * 0.15;
+    // 有 cue 时不能只凭 confidence 把经验硬塞进来；没有任何情境命中就跳过。
+    if (String(text).trim() && s1 + s2 <= 0) continue;
     const conf = Number(e.confidence ?? 0.35);
     const age = Math.max(0, now - Number(e.at ?? now)) / (30 * DAY);
-    const score = (s1 + s2 + conf * 0.6) / (1 + age * 0.1);
+    const outcome = Math.max(-0.2, Math.min(0.2, (Number(e.wins ?? 0) - Number(e.losses ?? 0) * 1.5) * 0.01));
+    const anti = Math.min(0.25, (Array.isArray(e.antiCases) ? e.antiCases : [])
+      .filter((a) => a?.cue && sim(text, a.cue) >= 0.7).length * 0.08);
+    const score = (s1 + s2 + conf * 0.6) / (1 + age * 0.1) + outcome - anti;
     if (score > 0.25) scored.push({ e, score });
   }
   scored.sort((a, b) => b.score - a.score);
@@ -524,7 +574,9 @@ export function thinkingSection(brain, cue = '', { framing = false, limit = 2 } 
   const t = initThinking(brain);
   const lines = [];
   if (t.profile?.stale && t.profile.model) {
-    lines.push(`【换模型了】现在是 ${t.profile.model}，之前的思维经验要重新验一遍。`);
+    const replay = Array.isArray(t.profile.replay?.cases) ? t.profile.replay.cases.length : 0;
+    lines.push(`【换模型了】现在是 ${t.profile.model}，之前的思维经验要重新验一遍。`
+      + (replay ? `（已自动抽出 ${replay} 条旧案例，等宿主用 feiyu_migrate submit 校准）` : ''));
   }
   let hits = retrieveThinking(brain, cue, Math.max(1, Math.min(3, Number(limit) || 2)));
   // 有明确情境却完全没命中：不硬塞经验/原则。
@@ -594,7 +646,14 @@ export function recordModel(brain, model) {
     t.profile.model = m;
     t.profile.seenAt = Date.now();
     t.profile.stale = true;
-    return { changed: true, from: prev, to: m };
+    // 自动回放计划：不等宿主记起来，换模型时就把旧案例抽好。
+    // 判定仍要新模型/主人给，不能自判；这里只准备 plan。
+    const cases = t.experiences
+      .filter((e) => e.status === 'active' && Array.isArray(e.evidence) && e.evidence.length)
+      .slice(-12)
+      .map((e) => ({ id: e.id, scene: e.scene, herMove: e.move }));
+    t.profile.replay = { at: Date.now(), from: prev, to: m, cases, pending: cases.length > 0 };
+    return { changed: true, from: prev, to: m, replay: cases.length };
   }
   return { changed: false };
 }
@@ -797,6 +856,7 @@ export function migrateSubmit(brain, { model = '', answers = [], verdicts = [], 
     // 只有产生过判据才清 stale；全 unjudged 时保持"待验证"
     if (retire + keep + observe > 0) t.profile.stale = false;
     t.profile.lastMigration = { at: Date.now(), retire, keep, observe, unjudged };
+    if (t.profile.replay && retire + keep + observe > 0) t.profile.replay.pending = false;
   }
 
   consolidate(brain);
@@ -856,6 +916,9 @@ export function mergeThinking(base, incoming) {
     profile.stale = Boolean(b.profile.stale);
   }
   profile.history = [...(a.profile?.history ?? []), ...(b.profile?.history ?? [])].slice(-50);
+  const replayA = Number(a.profile?.replay?.at ?? 0);
+  const replayB = Number(b.profile?.replay?.at ?? 0);
+  if (b.profile?.replay && replayB >= replayA) profile.replay = b.profile.replay;
 
   const coldA = a.coldStart ?? {};
   const coldB = b.coldStart ?? {};
@@ -877,6 +940,90 @@ export function mergeThinking(base, incoming) {
 }
 
 /**
+ * 一次实际结果 -> 把 wins/losses 写回规则置信度。
+ * bad 是这轮明确撞到的规则；其余注入规则按“这轮没翻车”记 win。
+ * 这是思维层从"只学不纠"变成"会收回"的一步。
+ */
+function applyRuleFeedback(brain, rules = [], { bad = new Set(), at = Date.now(), cue = '', text = '' } = {}) {
+  const t = initThinking(brain);
+  const list = [...new Set((Array.isArray(rules) ? rules : []).map(String).filter(Boolean))];
+  if (!list.length) return 0;
+  const bump = (item, hit) => {
+    if (!item || item.status !== 'active') return;
+    if (hit) {
+      item.wins = Number(item.wins ?? 0) + 1;
+      item.confidence = Number(Math.min(0.95, Number(item.confidence ?? 0.35) + 0.02).toFixed(3));
+      item.lastOutcome = 'win';
+    } else {
+      item.losses = Number(item.losses ?? 0) + 1;
+      item.confidence = Number(Math.max(0.2, Number(item.confidence ?? 0.35) - 0.05).toFixed(3));
+      item.lastOutcome = 'loss';
+    }
+    item.lastOutcomeAt = at;
+    if (!hit && Number(item.losses ?? 0) >= 3 && Number(item.confidence ?? 1) < 0.35) item.status = 'stale';
+    if (hit) {
+      const c = String(cue ?? '').trim();
+      if (c && Array.isArray(item.antiCases)) {
+        item.antiCases = item.antiCases.filter((a) => !a?.cue || sim(c, a.cue) < 0.7);
+      }
+    }
+    if (!hit) {
+      const c = String(cue ?? '').trim().slice(0, 120);
+      if (c) {
+        item.antiCases = [...(Array.isArray(item.antiCases) ? item.antiCases : []), { cue: c, at }].slice(-4);
+      }
+    }
+  };
+  let n = 0;
+  for (const rule of list) {
+    const hit = !bad.has(rule);
+    for (const e of t.experiences) {
+      if (e.status === 'active' && (e.move === rule || (e.moves ?? []).includes(rule))) { bump(e, hit); n += 1; }
+    }
+    for (const p of t.principles) {
+      if (p.status === 'active' && p.rule === rule) { bump(p, hit); n += 1; }
+    }
+    for (const o of t.opinions) {
+      if (o.status === 'active' && o.rule === rule) { bump(o, hit); n += 1; }
+    }
+  }
+  return n;
+}
+
+/**
+ * 没有 draft 的宿主也能核对上一轮注入规则：
+ * 只看 final 是否撞规则，写 wins/losses + confidence。
+ * 用于 DSH 的 assistant stream 末帧（只做结果反馈，不伪造经验）。
+ */
+export function noteThinkingOutcome(brain, { text = '', now = Date.now() } = {}) {
+  const t = initThinking(brain);
+  const last = brain?.meta?.lastThinking;
+  const final = String(text ?? '').trim();
+  if (!last || !final) return { ok: false, reason: 'no-thinking-or-text' };
+  if (last.outcomeAt) return { ok: false, reason: 'already-recorded' };
+  const rules = (Array.isArray(last.rules) ? last.rules : []).map(String).filter(Boolean);
+  if (!rules.length) return { ok: false, reason: 'no-rules' };
+  if (now - Number(last.at ?? 0) > 10 * 60 * 1000) return { ok: false, reason: 'stale' };
+  const rev = reviewDraft(brain, { draft: final, scene: String(last.cue ?? '') });
+  const bad = new Set((rev.conflicts ?? []).map((c) => String(c.rule)).filter((r) => rules.includes(r)));
+  applyRuleFeedback(brain, rules, { bad, at: now, cue: last.cue, text: final });
+  t.metrics.adherenceTurns = Number(t.metrics.adherenceTurns ?? 0) + 1;
+  if (bad.size) t.metrics.adherenceLosses = Number(t.metrics.adherenceLosses ?? 0) + 1;
+  else t.metrics.adherenceWins = Number(t.metrics.adherenceWins ?? 0) + 1;
+  t.adherenceLog = Array.isArray(t.adherenceLog) ? t.adherenceLog : [];
+  t.adherenceLog.push({
+    at: now,
+    cue: String(last.cue ?? '').slice(0, 60),
+    injected: rules,
+    verdict: bad.size ? 'conflict' : 'clean',
+    conflicts: [...bad].slice(0, 6),
+  });
+  t.adherenceLog = t.adherenceLog.slice(-20);
+  last.outcomeAt = now;
+  return { ok: true, hit: bad.size === 0, conflicts: [...bad], rules: rules.length };
+}
+
+/**
  * 思维制衡模型的第一半：模型写完，先过一遍她的判断。
  * 这是确定性规则命中，不是再调一个模型——不猜语义，只查可机器判的。
  */
@@ -887,6 +1034,7 @@ export function reviewDraft(brain, { draft = '', scene = '' } = {}) {
 
   const rules = new Set();
   for (const p of t.principles) if (p.status === 'active') rules.add(p.rule);
+  for (const o of t.opinions) if (o.status === 'active' && o.rule) rules.add(o.rule);
   for (const e of t.experiences) if (e.status === 'active' && e.move) rules.add(e.move);
 
   const conflicts = [];

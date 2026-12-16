@@ -107,6 +107,51 @@ t('观点命中时不再把构成它的原则重复注回来', () => {
   ok(!out.some((x) => x.id === 'p1' || x.id === 'p2'), '观点已经包含的原则被重复注入');
 });
 
+t('观点/原则不能把经验预算吃光（至少留一格）', () => {
+  const b = {
+    thinking: {
+      experiences: [{
+        id: 'e1', status: 'active', scene: '成说流程太绕', keys: ['成说'], confidence: 0.9,
+        at: Date.now(), move: '多说一句',
+      }],
+      principles: [
+        { id: 'p1', rule: '用口语连起来，别列点', scope: ['成说'], status: 'active', confidence: 0.7, evidence: [], count: 2 },
+      ],
+      opinions: [{
+        id: 'op_restraint', axis: 'restraint', rule: '在「成说」这类情境里，她更愿意用口语连起来、别列点。',
+        scope: ['成说'], basis: ['p1', 'p2'], count: 2, confidence: 0.8, status: 'active', at: 1,
+      }],
+      metrics: {}, profile: {},
+    },
+  };
+  const out = T.retrieveThinking(b, '成说', 2);
+  ok(out.some((x) => x.id === 'op_restraint'), '观点没被选出');
+  ok(out.some((x) => x.id === 'e1'), '经验被观点/原则挤掉了');
+});
+
+t('观点命中后，同名经验（含 basis 的证据经验）不能再补上来', () => {
+  const b = {
+    thinking: {
+      experiences: [{
+        id: 'e1', status: 'active', scene: '成说流程太绕', keys: ['成说'], confidence: 0.8, at: Date.now(),
+        move: '说短一点，别铺满', evidence: [],
+      }],
+      principles: [{
+        id: 'p1', rule: '说短一点，别铺满', scope: ['成说'], status: 'active', confidence: 0.8,
+        evidence: ['e1'], count: 2, at: 1,
+      }],
+      opinions: [{
+        id: 'op_short', axis: 'restraint', rule: '在「成说」这类情境里，她更愿意说短一点，别铺满。',
+        scope: ['成说'], basis: ['p1'], count: 2, confidence: 0.8, status: 'active', at: 1,
+      }],
+      metrics: {}, profile: {},
+    },
+  };
+  const out = T.retrieveThinking(b, '成说', 2);
+  ok(out.some((x) => x.id === 'op_short'), '观点没选中');
+  ok(!out.some((x) => x.id === 'p1' || x.id === 'e1'), '同名经验/原则又补上来了');
+});
+
 console.log('\n── 多进程观点不丢 ──');
 
 const cases = [

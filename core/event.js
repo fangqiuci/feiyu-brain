@@ -51,7 +51,10 @@ export function keywords(text, limit = 5) {
 /** 事件 → 检索线索。 */
 export function toCue(event) {
   if (!event) return null;
-  return { who: event.sender ?? '', words: keywords(event.text ?? '') };
+  if (typeof event === 'string') {
+    return { who: '', words: keywords(event), text: event };
+  }
+  return { who: event.sender ?? '', words: keywords(event.text ?? ''), text: String(event.text ?? '') };
 }
 
 /** 事件 → 一条经历。没正文的事件（定时器/拍一拍）不记。 */

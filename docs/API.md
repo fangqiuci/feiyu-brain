@@ -1,8 +1,8 @@
-# API 边界（3.2.2）
+# API 边界（3.2.3）
 
 > 由 `node scripts/check-api.mjs --write` 生成，不要手改。
 
-共 250 个导出。
+共 251 个导出。
 
 ## life（19）
 
@@ -252,7 +252,7 @@ api.mind.whatDoYouWant
 api.mind.willSheReply
 ```
 
-## thinking（15）
+## thinking（16）
 
 经验、原则、冷启动、迁移、主动发起、概念
 
@@ -268,6 +268,7 @@ api.thinking.learnNewConcept
 api.thinking.learnTurn
 api.thinking.learnWord
 api.thinking.migrateFor
+api.thinking.noteThinkingOutcome
 api.thinking.reviewFor
 api.thinking.thinkAbout
 api.thinking.thinkFor

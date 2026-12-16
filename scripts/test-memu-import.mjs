@@ -2,9 +2,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import * as B from '../index.js';
 import { collectFromJson, collectFromSqlite, importMemu } from '../lib/memu-import.mjs';
+
+// node:sqlite 是较新 Node 的实验能力；老 Node 上跳过 SQLite 用例，保持 verify 可离线复现。
+let DatabaseSync = null;
+try { ({ DatabaseSync } = await import('node:sqlite')); } catch { /* 跳过 SQLite 用例 */ }
 
 let pass = 0;
 const fails = [];
@@ -65,7 +68,7 @@ await t('长内容切条，保留同源 id 与时间', () => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-await t('SQLite schema：files + segments + fallback who', async () => {
+if (DatabaseSync) await t('SQLite schema：files + segments + fallback who', async () => {
   const tmp = fresh();
   const dbFile = path.join(tmp, 'memu.sqlite3');
   const db = new DatabaseSync(dbFile);
@@ -82,6 +85,7 @@ await t('SQLite schema：files + segments + fallback who', async () => {
   eq(eps[0].at, Date.parse('2026-10-01T00:00:00Z'));
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+else console.log('  ⏭ node:sqlite 不可用，跳过 SQLite schema 用例');
 
 await t('JSON 缺 who 不伪造；报告 missingWho', () => {
   const tmp = fresh();
@@ -94,4 +98,3 @@ await t('JSON 缺 who 不伪造；报告 missingWho', () => {
 
 console.log(`\n通过 ${pass} 项，失败 ${fails.length} 项`);
 if (fails.length) { fails.forEach((f) => console.log('  ✘ ' + f)); process.exit(1); }
-

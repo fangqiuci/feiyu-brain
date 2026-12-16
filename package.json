@@ -1,6 +1,6 @@
 {
   "name": "feiyu-brain",
-  "version": "3.2.2",
+  "version": "3.2.3",
   "description": "一颗会变的脑子：自己会冒出念头、认软件的类、会试错；而且能离开 DSH 活。",
   "type": "module",
   "license": "MIT",
@@ -38,6 +38,7 @@
     "selftest.mjs",
     "test-adapters.mjs",
     "smoke.mjs",
+    "verify-package.mjs",
     "cordis.patch.yml",
     "core/",
     "adapters/",
@@ -56,6 +57,7 @@
     "!docs/INTERNAL-20261210.md",
     "!docs/INTERNAL-20261212.md",
     "!docs/ACCEPTANCE-20261210.md",
+    "!docs/REVIEW-2.3.2.md",
     "!docs/B7-B9-DEPLOYMENT-NOTES.md",
     "!docs/REVERSE-HUIYOU-3.2.0.md",
     "!docs/EMOTION-MEMORY-CURRENT-20261212.md",

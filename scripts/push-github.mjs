@@ -1,4 +1,4 @@
-﻿// 用 GitHub API 把当前目录提交进仓库（不需要 git）。
+// 用 GitHub API 把当前目录提交进仓库（不需要 git）。
 //
 //   GITHUB_TOKEN=ghp_xxx node scripts/push-github.mjs
 //
@@ -91,7 +91,7 @@ const main = async () => {
 
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const commit = await api('POST', `/repos/${OWNER}/${REPO}/git/commits`, {
-    message: `feiyu-brain ${pkg.version}：3.2.1 修复补丁 / 注入分档 / 数据目录 / 安全脱敏`,
+    message: `feiyu-brain ${pkg.version}：静态+动态思维 / 时间节日 / 23 工具 / 32 端点`,
     tree: tree.sha,
     parents: headSha ? [headSha] : [],
   });
@@ -107,4 +107,3 @@ const main = async () => {
 };
 
 main().catch((e) => { console.error('✘', e.message); process.exit(1); });
-

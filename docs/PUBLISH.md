@@ -84,7 +84,7 @@ git push -u origin main
 
 ## 四、进 DSH 插件市场
 
-市场条目模板在 [`market/fangqiuci_feiyu-brain.yml`](../market/fangqiuci_feiyu-brain.yml)。
+市场条目模板在 [`market/fangqiuci__feiyu-brain.yml`](../market/fangqiuci__feiyu-brain.yml)。
 
 1. 复制到市场仓库的 `data/plugins/` 下，改名成 `<你的GitHub用户名>_feiyu-brain.yml`
 2. `tarball` 填发布后的直链：

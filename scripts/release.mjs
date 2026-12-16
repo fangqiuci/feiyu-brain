@@ -51,7 +51,10 @@ try {
 // 打包前先把 OVERVIEW 的版本/测试数跟实际对齐
 try {
   execFileSync(process.execPath, [path.join(HERE, 'scripts', 'sync-docs.mjs')], { stdio: 'inherit' });
-} catch { /* 同步失败不挡打包 */ }
+} catch {
+  console.error('✘ sync-docs 失败（文档版本/未发布标记没过），停止打包');
+  process.exit(1);
+}
 
 const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'feiyu-pack-'));
 const target = path.join(staging, 'package');
