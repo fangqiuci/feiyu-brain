@@ -1,0 +1,322 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2200" height="1420" viewBox="0 0 2200 1420">
+<defs>
+  <radialGradient id="bg1" cx="22%" cy="6%" r="70%">
+    <stop offset="0%" stop-color="#1b2c46"/><stop offset="100%" stop-color="#080d15"/>
+  </radialGradient>
+  <radialGradient id="bg2" cx="86%" cy="18%" r="60%">
+    <stop offset="0%" stop-color="#10233a" stop-opacity=".9"/><stop offset="100%" stop-color="#080d15" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="title" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0%" stop-color="#eaf6ff"/><stop offset="45%" stop-color="#9fdcff"/><stop offset="100%" stop-color="#7ef0d8"/>
+  </linearGradient>
+  <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#101b29"/><stop offset="100%" stop-color="#0b1320"/>
+  </linearGradient>
+  <linearGradient id="stroke" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0%" stop-color="#2a4160"/><stop offset="100%" stop-color="#1a2a40"/>
+  </linearGradient>
+  <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+    <path d="M40 0 H0 V40" fill="none" stroke="#16223400" stroke-width="0"/>
+  </pattern>
+  <filter id="glow"><feGaussianBlur stdDeviation="8" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+
+<rect width="2200" height="1420" fill="url(#bg1)"/>
+<rect width="2200" height="1420" fill="url(#bg2)"/>
+<circle cx="876.9" cy="790.9" r="0.85" fill="#cfe4ff" opacity="0.50"/><circle cx="554.3" cy="1021.8" r="0.69" fill="#cfe4ff" opacity="0.57"/><circle cx="2176.4" cy="1412.3" r="1.14" fill="#cfe4ff" opacity="0.33"/><circle cx="822.4" cy="515.4" r="1.62" fill="#cfe4ff" opacity="0.20"/><circle cx="1100.0" cy="518.0" r="0.94" fill="#cfe4ff" opacity="0.57"/><circle cx="1260.4" cy="824.4" r="1.18" fill="#cfe4ff" opacity="0.58"/><circle cx="2135.4" cy="400.6" r="1.28" fill="#cfe4ff" opacity="0.22"/><circle cx="2154.0" cy="468.9" r="1.41" fill="#cfe4ff" opacity="0.28"/><circle cx="1849.0" cy="920.0" r="0.35" fill="#cfe4ff" opacity="0.39"/><circle cx="12.4" cy="1201.4" r="0.55" fill="#cfe4ff" opacity="0.55"/><circle cx="1609.2" cy="1181.4" r="0.94" fill="#cfe4ff" opacity="0.60"/><circle cx="909.5" cy="676.1" r="1.34" fill="#cfe4ff" opacity="0.64"/><circle cx="646.8" cy="947.4" r="0.59" fill="#cfe4ff" opacity="0.33"/><circle cx="963.7" cy="472.8" r="0.43" fill="#cfe4ff" opacity="0.22"/><circle cx="253.1" cy="362.5" r="0.64" fill="#cfe4ff" opacity="0.18"/><circle cx="2154.5" cy="1074.4" r="1.02" fill="#cfe4ff" opacity="0.53"/><circle cx="1515.4" cy="833.5" r="0.70" fill="#cfe4ff" opacity="0.63"/><circle cx="1876.4" cy="837.2" r="1.08" fill="#cfe4ff" opacity="0.63"/><circle cx="990.0" cy="1381.2" r="0.93" fill="#cfe4ff" opacity="0.59"/><circle cx="231.5" cy="376.8" r="0.50" fill="#cfe4ff" opacity="0.33"/><circle cx="1913.0" cy="407.9" r="0.85" fill="#cfe4ff" opacity="0.47"/><circle cx="858.2" cy="1005.6" r="0.74" fill="#cfe4ff" opacity="0.29"/><circle cx="1348.2" cy="37.9" r="0.39" fill="#cfe4ff" opacity="0.52"/><circle cx="898.0" cy="65.8" r="0.99" fill="#cfe4ff" opacity="0.21"/><circle cx="1672.3" cy="250.8" r="0.32" fill="#cfe4ff" opacity="0.22"/><circle cx="900.2" cy="195.0" r="0.68" fill="#cfe4ff" opacity="0.31"/><circle cx="198.7" cy="1270.4" r="0.62" fill="#cfe4ff" opacity="0.39"/><circle cx="1663.4" cy="1286.6" r="1.50" fill="#cfe4ff" opacity="0.29"/><circle cx="937.2" cy="5.8" r="1.10" fill="#cfe4ff" opacity="0.50"/><circle cx="1214.7" cy="702.6" r="1.69" fill="#cfe4ff" opacity="0.61"/><circle cx="92.8" cy="427.2" r="1.39" fill="#cfe4ff" opacity="0.50"/><circle cx="726.8" cy="321.5" r="1.00" fill="#cfe4ff" opacity="0.29"/><circle cx="300.7" cy="954.7" r="1.67" fill="#cfe4ff" opacity="0.43"/><circle cx="1772.0" cy="539.0" r="0.77" fill="#cfe4ff" opacity="0.51"/><circle cx="799.6" cy="41.5" r="1.47" fill="#cfe4ff" opacity="0.65"/><circle cx="1514.4" cy="1103.1" r="0.64" fill="#cfe4ff" opacity="0.20"/><circle cx="942.2" cy="70.5" r="0.58" fill="#cfe4ff" opacity="0.21"/><circle cx="1238.6" cy="262.3" r="1.64" fill="#cfe4ff" opacity="0.43"/><circle cx="1643.4" cy="1044.7" r="0.80" fill="#cfe4ff" opacity="0.37"/><circle cx="1817.1" cy="748.3" r="1.68" fill="#cfe4ff" opacity="0.40"/><circle cx="365.5" cy="1111.5" r="1.45" fill="#cfe4ff" opacity="0.33"/><circle cx="1514.2" cy="1291.7" r="1.57" fill="#cfe4ff" opacity="0.55"/><circle cx="1641.4" cy="1080.4" r="1.29" fill="#cfe4ff" opacity="0.52"/><circle cx="528.0" cy="652.1" r="0.72" fill="#cfe4ff" opacity="0.38"/><circle cx="1335.4" cy="154.9" r="1.17" fill="#cfe4ff" opacity="0.18"/><circle cx="1269.6" cy="1381.4" r="0.55" fill="#cfe4ff" opacity="0.42"/><circle cx="1841.0" cy="1337.9" r="0.57" fill="#cfe4ff" opacity="0.46"/><circle cx="2179.8" cy="541.3" r="0.30" fill="#cfe4ff" opacity="0.34"/><circle cx="1016.2" cy="950.7" r="0.44" fill="#cfe4ff" opacity="0.27"/><circle cx="483.8" cy="34.2" r="0.68" fill="#cfe4ff" opacity="0.18"/><circle cx="1057.3" cy="606.3" r="1.23" fill="#cfe4ff" opacity="0.22"/><circle cx="1682.4" cy="1048.1" r="1.25" fill="#cfe4ff" opacity="0.35"/><circle cx="2108.5" cy="455.5" r="0.40" fill="#cfe4ff" opacity="0.30"/><circle cx="581.8" cy="1075.3" r="1.38" fill="#cfe4ff" opacity="0.15"/><circle cx="410.7" cy="687.8" r="0.37" fill="#cfe4ff" opacity="0.62"/><circle cx="2060.2" cy="604.2" r="0.68" fill="#cfe4ff" opacity="0.55"/><circle cx="1986.8" cy="1345.7" r="0.62" fill="#cfe4ff" opacity="0.40"/><circle cx="172.0" cy="1026.0" r="1.52" fill="#cfe4ff" opacity="0.55"/><circle cx="1264.6" cy="452.0" r="1.61" fill="#cfe4ff" opacity="0.49"/><circle cx="1389.9" cy="854.0" r="1.20" fill="#cfe4ff" opacity="0.27"/><circle cx="1637.4" cy="392.0" r="1.25" fill="#cfe4ff" opacity="0.22"/><circle cx="1783.7" cy="197.6" r="1.67" fill="#cfe4ff" opacity="0.61"/><circle cx="962.3" cy="1248.9" r="0.44" fill="#cfe4ff" opacity="0.25"/><circle cx="1737.7" cy="709.0" r="0.48" fill="#cfe4ff" opacity="0.17"/><circle cx="1395.4" cy="972.8" r="1.04" fill="#cfe4ff" opacity="0.64"/><circle cx="1004.6" cy="1005.0" r="0.67" fill="#cfe4ff" opacity="0.24"/><circle cx="1765.2" cy="963.6" r="0.46" fill="#cfe4ff" opacity="0.62"/><circle cx="497.2" cy="341.0" r="0.47" fill="#cfe4ff" opacity="0.46"/><circle cx="1082.6" cy="27.8" r="0.94" fill="#cfe4ff" opacity="0.40"/><circle cx="2018.2" cy="600.4" r="0.59" fill="#cfe4ff" opacity="0.20"/><circle cx="2189.7" cy="849.1" r="1.53" fill="#cfe4ff" opacity="0.26"/><circle cx="1526.4" cy="916.2" r="1.12" fill="#cfe4ff" opacity="0.49"/><circle cx="144.7" cy="572.1" r="0.62" fill="#cfe4ff" opacity="0.23"/><circle cx="141.5" cy="547.5" r="0.55" fill="#cfe4ff" opacity="0.23"/><circle cx="1545.3" cy="1000.7" r="0.58" fill="#cfe4ff" opacity="0.43"/><circle cx="2085.5" cy="68.9" r="1.24" fill="#cfe4ff" opacity="0.43"/><circle cx="2189.0" cy="69.6" r="0.74" fill="#cfe4ff" opacity="0.57"/><circle cx="1762.4" cy="874.4" r="1.68" fill="#cfe4ff" opacity="0.23"/><circle cx="71.4" cy="89.6" r="0.78" fill="#cfe4ff" opacity="0.64"/><circle cx="1774.5" cy="154.8" r="0.66" fill="#cfe4ff" opacity="0.45"/><circle cx="1921.7" cy="107.0" r="0.88" fill="#cfe4ff" opacity="0.18"/><circle cx="277.1" cy="1228.3" r="0.94" fill="#cfe4ff" opacity="0.41"/><circle cx="1275.5" cy="776.4" r="1.12" fill="#cfe4ff" opacity="0.30"/><circle cx="470.3" cy="885.7" r="1.01" fill="#cfe4ff" opacity="0.33"/><circle cx="685.6" cy="447.4" r="0.36" fill="#cfe4ff" opacity="0.28"/><circle cx="427.9" cy="608.6" r="1.69" fill="#cfe4ff" opacity="0.44"/><circle cx="1070.1" cy="925.2" r="1.44" fill="#cfe4ff" opacity="0.39"/><circle cx="664.7" cy="482.1" r="0.90" fill="#cfe4ff" opacity="0.17"/><circle cx="2197.6" cy="184.3" r="0.42" fill="#cfe4ff" opacity="0.27"/><circle cx="840.3" cy="1360.8" r="0.45" fill="#cfe4ff" opacity="0.60"/><circle cx="1110.7" cy="437.1" r="0.37" fill="#cfe4ff" opacity="0.61"/><circle cx="1001.5" cy="1088.0" r="0.94" fill="#cfe4ff" opacity="0.49"/><circle cx="1686.1" cy="315.0" r="0.78" fill="#cfe4ff" opacity="0.34"/><circle cx="760.8" cy="390.3" r="0.35" fill="#cfe4ff" opacity="0.47"/><circle cx="132.9" cy="984.1" r="0.34" fill="#cfe4ff" opacity="0.55"/><circle cx="814.1" cy="1404.0" r="0.31" fill="#cfe4ff" opacity="0.43"/><circle cx="1428.3" cy="634.5" r="0.48" fill="#cfe4ff" opacity="0.61"/><circle cx="194.2" cy="256.4" r="0.66" fill="#cfe4ff" opacity="0.54"/><circle cx="690.3" cy="62.8" r="1.36" fill="#cfe4ff" opacity="0.32"/><circle cx="263.2" cy="681.0" r="0.32" fill="#cfe4ff" opacity="0.39"/><circle cx="2088.3" cy="889.2" r="1.41" fill="#cfe4ff" opacity="0.35"/><circle cx="41.4" cy="385.6" r="0.40" fill="#cfe4ff" opacity="0.39"/><circle cx="491.5" cy="668.0" r="0.43" fill="#cfe4ff" opacity="0.23"/><circle cx="474.1" cy="1294.6" r="1.06" fill="#cfe4ff" opacity="0.18"/><circle cx="653.9" cy="511.1" r="0.74" fill="#cfe4ff" opacity="0.57"/><circle cx="36.4" cy="1065.4" r="0.55" fill="#cfe4ff" opacity="0.35"/><circle cx="1338.0" cy="1086.7" r="0.68" fill="#cfe4ff" opacity="0.41"/><circle cx="1474.2" cy="1378.1" r="0.72" fill="#cfe4ff" opacity="0.18"/><circle cx="1574.6" cy="1190.6" r="1.49" fill="#cfe4ff" opacity="0.22"/><circle cx="1084.3" cy="338.6" r="0.59" fill="#cfe4ff" opacity="0.15"/><circle cx="461.6" cy="311.8" r="1.01" fill="#cfe4ff" opacity="0.53"/><circle cx="130.6" cy="236.7" r="0.63" fill="#cfe4ff" opacity="0.52"/><circle cx="1498.9" cy="931.4" r="0.73" fill="#cfe4ff" opacity="0.31"/><circle cx="998.7" cy="836.3" r="0.72" fill="#cfe4ff" opacity="0.59"/><circle cx="1661.8" cy="615.7" r="1.05" fill="#cfe4ff" opacity="0.40"/><circle cx="1287.5" cy="921.1" r="0.41" fill="#cfe4ff" opacity="0.18"/><circle cx="411.7" cy="883.1" r="1.54" fill="#cfe4ff" opacity="0.63"/><circle cx="1238.7" cy="992.2" r="1.24" fill="#cfe4ff" opacity="0.16"/><circle cx="43.5" cy="184.2" r="0.55" fill="#cfe4ff" opacity="0.64"/><circle cx="303.7" cy="21.3" r="1.58" fill="#cfe4ff" opacity="0.22"/><circle cx="1772.0" cy="816.0" r="1.23" fill="#cfe4ff" opacity="0.30"/><circle cx="447.4" cy="456.1" r="0.55" fill="#cfe4ff" opacity="0.24"/><circle cx="1954.3" cy="1370.0" r="1.56" fill="#cfe4ff" opacity="0.34"/><circle cx="790.3" cy="180.4" r="1.36" fill="#cfe4ff" opacity="0.37"/><circle cx="1650.5" cy="274.0" r="0.51" fill="#cfe4ff" opacity="0.55"/><circle cx="1188.1" cy="1247.6" r="1.49" fill="#cfe4ff" opacity="0.21"/><circle cx="922.0" cy="487.0" r="0.84" fill="#cfe4ff" opacity="0.24"/><circle cx="1548.0" cy="1308.1" r="0.39" fill="#cfe4ff" opacity="0.22"/><circle cx="2066.6" cy="1148.9" r="1.47" fill="#cfe4ff" opacity="0.28"/><circle cx="1283.1" cy="390.1" r="1.00" fill="#cfe4ff" opacity="0.17"/><circle cx="1992.2" cy="323.3" r="0.43" fill="#cfe4ff" opacity="0.34"/><circle cx="1104.6" cy="314.8" r="0.82" fill="#cfe4ff" opacity="0.38"/><circle cx="126.5" cy="314.0" r="1.39" fill="#cfe4ff" opacity="0.26"/><circle cx="550.3" cy="1004.4" r="0.65" fill="#cfe4ff" opacity="0.52"/><circle cx="2065.9" cy="1355.6" r="1.43" fill="#cfe4ff" opacity="0.59"/><circle cx="52.5" cy="785.0" r="1.42" fill="#cfe4ff" opacity="0.62"/><circle cx="1360.3" cy="717.6" r="0.52" fill="#cfe4ff" opacity="0.29"/><circle cx="941.1" cy="682.3" r="0.46" fill="#cfe4ff" opacity="0.18"/><circle cx="1036.7" cy="62.6" r="0.62" fill="#cfe4ff" opacity="0.54"/><circle cx="1186.3" cy="1351.5" r="1.18" fill="#cfe4ff" opacity="0.53"/><circle cx="59.6" cy="1177.3" r="1.44" fill="#cfe4ff" opacity="0.31"/><circle cx="77.6" cy="1160.7" r="1.06" fill="#cfe4ff" opacity="0.22"/><circle cx="1928.7" cy="18.8" r="1.02" fill="#cfe4ff" opacity="0.48"/><circle cx="840.4" cy="1108.5" r="1.52" fill="#cfe4ff" opacity="0.18"/><circle cx="1415.0" cy="373.1" r="1.49" fill="#cfe4ff" opacity="0.64"/><circle cx="190.5" cy="954.9" r="1.70" fill="#cfe4ff" opacity="0.49"/><circle cx="33.5" cy="268.4" r="1.47" fill="#cfe4ff" opacity="0.61"/><circle cx="26.0" cy="766.1" r="1.47" fill="#cfe4ff" opacity="0.28"/><circle cx="1853.8" cy="841.7" r="0.53" fill="#cfe4ff" opacity="0.54"/><circle cx="1656.4" cy="772.9" r="1.03" fill="#cfe4ff" opacity="0.34"/><circle cx="648.2" cy="738.9" r="1.64" fill="#cfe4ff" opacity="0.21"/><circle cx="169.4" cy="963.4" r="1.25" fill="#cfe4ff" opacity="0.34"/><circle cx="177.2" cy="189.8" r="0.35" fill="#cfe4ff" opacity="0.45"/><circle cx="935.3" cy="408.7" r="0.68" fill="#cfe4ff" opacity="0.22"/><circle cx="1612.5" cy="554.9" r="1.42" fill="#cfe4ff" opacity="0.26"/><circle cx="1048.7" cy="582.8" r="1.66" fill="#cfe4ff" opacity="0.28"/><circle cx="2097.8" cy="768.1" r="1.22" fill="#cfe4ff" opacity="0.58"/><circle cx="1707.9" cy="1316.1" r="0.47" fill="#cfe4ff" opacity="0.35"/><circle cx="46.5" cy="611.7" r="1.69" fill="#cfe4ff" opacity="0.65"/><circle cx="931.7" cy="743.1" r="0.67" fill="#cfe4ff" opacity="0.17"/>
+
+<!-- 顶部装饰线 -->
+<path d="M64 40 H2136" stroke="#1e3149" stroke-width="1"/>
+<path d="M64 40 h140" stroke="#9fdcff" stroke-width="2"/>
+<text x="64" y="28" fill="#5f7b96" font-size="13" letter-spacing="6">FEIYU · BRAIN</text>
+
+<text x="64" y="150" fill="url(#title)" font-size="64" font-weight="700" letter-spacing="1">feiyu-brain</text>
+<text x="64" y="192" fill="#9fb4ca" font-size="20">一颗会变、会忘、会记仇、会自己找事干的脑子</text>
+<text x="64" y="224" fill="#5f7288" font-size="16" letter-spacing="1">人设是根 —— 其余都是长出来的</text>
+<g>
+    <rect x="1392" y="72" width="172" height="86" rx="12" fill="#0e1826" stroke="#223247"/>
+    <text x="1478" y="116" text-anchor="middle" fill="#eaf3ff" font-size="26" font-weight="700">2.9.4</text>
+    <text x="1478" y="140" text-anchor="middle" fill="#6d8299" font-size="12.5">当前版本</text>
+  </g><g>
+    <rect x="1578" y="72" width="172" height="86" rx="12" fill="#0e1826" stroke="#223247"/>
+    <text x="1664" y="116" text-anchor="middle" fill="#eaf3ff" font-size="26" font-weight="700">0</text>
+    <text x="1664" y="140" text-anchor="middle" fill="#6d8299" font-size="12.5">运行时依赖</text>
+  </g><g>
+    <rect x="1764" y="72" width="172" height="86" rx="12" fill="#0e1826" stroke="#223247"/>
+    <text x="1850" y="116" text-anchor="middle" fill="#eaf3ff" font-size="26" font-weight="700">326</text>
+    <text x="1850" y="140" text-anchor="middle" fill="#6d8299" font-size="12.5">项测试</text>
+  </g><g>
+    <rect x="1950" y="72" width="172" height="86" rx="12" fill="#0e1826" stroke="#223247"/>
+    <text x="2036" y="116" text-anchor="middle" fill="#eaf3ff" font-size="26" font-weight="700">16 / 22</text>
+    <text x="2036" y="140" text-anchor="middle" fill="#6d8299" font-size="12.5">工具 / 路由</text>
+  </g>
+
+<!-- 主体 -->
+<g>
+  <rect x="64" y="300" width="503" height="268" rx="16" fill="url(#card)" stroke="url(#stroke)" stroke-width="1"/>
+  <rect x="64" y="300" width="503" height="3" rx="1.5" fill="#9fdcff" opacity=".9"/>
+  <circle cx="98" cy="352" r="21" fill="#9fdcff" opacity=".12"/>
+  <circle cx="98" cy="352" r="21" fill="none" stroke="#9fdcff" stroke-opacity=".45"/>
+  <text x="98" y="358" text-anchor="middle" fill="#9fdcff" font-size="19">◈</text>
+  <text x="132" y="346" fill="#eaf2fb" font-size="22" font-weight="600">定位</text>
+  <text x="132" y="370" fill="#9fdcff" font-size="13.5" opacity=".9">只做脑子</text>
+  <text x="541" y="344" text-anchor="end" fill="#39506b" font-size="30" font-weight="700">01</text>
+  
+    <circle cx="94" cy="404" r="2.6" fill="#9fdcff" opacity=".85"/>
+    <text x="110" y="410" fill="#c6d4e4" font-size="16.5">不说话 · 不点屏 · 不接群</text>
+    <circle cx="94" cy="438" r="2.6" fill="#9fdcff" opacity=".85"/>
+    <text x="110" y="444" fill="#c6d4e4" font-size="16.5">只输出状态 / 意愿 / 意图 / 计划</text>
+    <circle cx="94" cy="472" r="2.6" fill="#9fdcff" opacity=".85"/>
+    <text x="110" y="478" fill="#c6d4e4" font-size="16.5">手和嘴永远在宿主那边</text>
+    <circle cx="94" cy="506" r="2.6" fill="#9fdcff" opacity=".85"/>
+    <text x="110" y="512" fill="#c6d4e4" font-size="16.5">换身体一行不改</text>
+</g>
+<g>
+  <rect x="587" y="300" width="503" height="268" rx="16" fill="url(#card)" stroke="url(#stroke)" stroke-width="1"/>
+  <rect x="587" y="300" width="503" height="3" rx="1.5" fill="#7ef0d8" opacity=".9"/>
+  <circle cx="621" cy="352" r="21" fill="#7ef0d8" opacity=".12"/>
+  <circle cx="621" cy="352" r="21" fill="none" stroke="#7ef0d8" stroke-opacity=".45"/>
+  <text x="621" y="358" text-anchor="middle" fill="#7ef0d8" font-size="19">◍</text>
+  <text x="655" y="346" fill="#eaf2fb" font-size="22" font-weight="600">记忆</text>
+  <text x="655" y="370" fill="#7ef0d8" font-size="13.5" opacity=".9">六层会褪色</text>
+  <text x="1064" y="344" text-anchor="end" fill="#39506b" font-size="30" font-weight="700">02</text>
+  
+    <circle cx="617" cy="404" r="2.6" fill="#7ef0d8" opacity=".85"/>
+    <text x="633" y="410" fill="#c6d4e4" font-size="16.5">细节 21 天 → 卡片 2 年 → 纲 / 伞 / 概念</text>
+    <circle cx="617" cy="438" r="2.6" fill="#7ef0d8" opacity=".85"/>
+    <text x="633" y="444" fill="#c6d4e4" font-size="16.5">反复提 ≥3 次：永不压扁</text>
+    <circle cx="617" cy="472" r="2.6" fill="#7ef0d8" opacity=".85"/>
+    <text x="633" y="478" fill="#c6d4e4" font-size="16.5">1.5 年没人提：沉进「旧我」</text>
+    <circle cx="617" cy="506" r="2.6" fill="#7ef0d8" opacity=".85"/>
+    <text x="633" y="512" fill="#c6d4e4" font-size="16.5">压扁不丢原文，归档轮转留 8 包</text>
+</g>
+<g>
+  <rect x="1110" y="300" width="503" height="268" rx="16" fill="url(#card)" stroke="url(#stroke)" stroke-width="1"/>
+  <rect x="1110" y="300" width="503" height="3" rx="1.5" fill="#ffd166" opacity=".9"/>
+  <circle cx="1144" cy="352" r="21" fill="#ffd166" opacity=".12"/>
+  <circle cx="1144" cy="352" r="21" fill="none" stroke="#ffd166" stroke-opacity=".45"/>
+  <text x="1144" y="358" text-anchor="middle" fill="#ffd166" font-size="19">✦</text>
+  <text x="1178" y="346" fill="#eaf2fb" font-size="22" font-weight="600">情绪</text>
+  <text x="1178" y="370" fill="#ffd166" font-size="13.5" opacity=".9">能解释</text>
+  <text x="1587" y="344" text-anchor="end" fill="#39506b" font-size="30" font-weight="700">03</text>
+  
+    <circle cx="1140" cy="404" r="2.6" fill="#ffd166" opacity=".85"/>
+    <text x="1156" y="410" fill="#c6d4e4" font-size="16.5">OCC 四维 → 五激素 → PAD → 找词</text>
+    <circle cx="1140" cy="438" r="2.6" fill="#ffd166" opacity=".85"/>
+    <text x="1156" y="444" fill="#c6d4e4" font-size="16.5">DA .5h / SER 36h / OXY 8h / CORT 4h / MEL 10h</text>
+    <circle cx="1140" cy="472" r="2.6" fill="#ffd166" opacity=".85"/>
+    <text x="1156" y="478" fill="#c6d4e4" font-size="16.5">前因 · 对象 · 重评 · 哄 · 底色</text>
+    <circle cx="1140" cy="506" r="2.6" fill="#ffd166" opacity=".85"/>
+    <text x="1156" y="512" fill="#c6d4e4" font-size="16.5">「刚刚阿肥说『你嘴真硬』」</text>
+</g>
+<g>
+  <rect x="1633" y="300" width="503" height="268" rx="16" fill="url(#card)" stroke="url(#stroke)" stroke-width="1"/>
+  <rect x="1633" y="300" width="503" height="3" rx="1.5" fill="#8ef0a8" opacity=".9"/>
+  <circle cx="1667" cy="352" r="21" fill="#8ef0a8" opacity=".12"/>
+  <circle cx="1667" cy="352" r="21" fill="none" stroke="#8ef0a8" stroke-opacity=".45"/>
+  <text x="1667" y="358" text-anchor="middle" fill="#8ef0a8" font-size="19">◐</text>
+  <text x="1701" y="346" fill="#eaf2fb" font-size="22" font-weight="600">人格漂移</text>
+  <text x="1701" y="370" fill="#8ef0a8" font-size="13.5" opacity=".9">五源 · 橡皮筋</text>
+  <text x="2110" y="344" text-anchor="end" fill="#39506b" font-size="30" font-weight="700">04</text>
+  
+    <circle cx="1663" cy="404" r="2.6" fill="#8ef0a8" opacity=".85"/>
+    <text x="1679" y="410" fill="#c6d4e4" font-size="16.5">初始 / 内容 / 情绪 / 经历 / 记忆 / 状态</text>
+    <circle cx="1663" cy="438" r="2.6" fill="#8ef0a8" opacity=".85"/>
+    <text x="1679" y="444" fill="#c6d4e4" font-size="16.5">每 3 天一次，每次 ≤0.01</text>
+    <circle cx="1663" cy="472" r="2.6" fill="#8ef0a8" opacity=".85"/>
+    <text x="1679" y="478" fill="#c6d4e4" font-size="16.5">离出厂值永远 ≤ ±0.30</text>
+    <circle cx="1663" cy="506" r="2.6" fill="#8ef0a8" opacity=".85"/>
+    <text x="1679" y="512" fill="#c6d4e4" font-size="16.5">刷 500 条也跑不出自己</text>
+</g>
+<g>
+  <rect x="64" y="588" width="503" height="268" rx="16" fill="url(#card)" stroke="url(#stroke)" stroke-width="1"/>
+  <rect x="64" y="588" width="503" height="3" rx="1.5" fill="#ff8b8b" opacity=".9"/>
+  <circle cx="98" cy="640" r="21" fill="#ff8b8b" opacity=".12"/>
+  <circle cx="98" cy="640" r="21" fill="none" stroke="#ff8b8b" stroke-opacity=".45"/>
+  <text x="98" y="646" text-anchor="middle" fill="#ff8b8b" font-size="19">✷</text>
+  <text x="132" y="634" fill="#eaf2fb" font-size="22" font-weight="600">记仇 · 道歉</text>
+  <text x="132" y="658" fill="#ff8b8b" font-size="13.5" opacity=".9">会记，也会消</text>
+  <text x="541" y="632" text-anchor="end" fill="#39506b" font-size="30" font-weight="700">05</text>
+  
+    <circle cx="94" cy="692" r="2.6" fill="#ff8b8b" opacity=".85"/>
+    <text x="110" y="698" fill="#c6d4e4" font-size="16.5">玩笑不记，「废物」保底 0.45</text>
+    <circle cx="94" cy="726" r="2.6" fill="#ff8b8b" opacity=".85"/>
+    <text x="110" y="732" fill="#c6d4e4" font-size="16.5">严重的事记更久：21 + 严重度×180 天</text>
+    <circle cx="94" cy="760" r="2.6" fill="#ff8b8b" opacity=".85"/>
+    <text x="110" y="766" fill="#c6d4e4" font-size="16.5">见到他就偏：P −0.35×账</text>
+    <circle cx="94" cy="794" r="2.6" fill="#ff8b8b" opacity=".85"/>
+    <text x="110" y="800" fill="#c6d4e4" font-size="16.5">道歉分真假 · 三次好来往才和解</text>
+</g>
+<g>
+  <rect x="587" y="588" width="503" height="268" rx="16" fill="url(#card)" stroke="url(#stroke)" stroke-width="1"/>
+  <rect x="587" y="588" width="503" height="3" rx="1.5" fill="#ff9ec4" opacity=".9"/>
+  <circle cx="621" cy="640" r="21" fill="#ff9ec4" opacity=".12"/>
+  <circle cx="621" cy="640" r="21" fill="none" stroke="#ff9ec4" stroke-opacity=".45"/>
+  <text x="621" y="646" text-anchor="middle" fill="#ff9ec4" font-size="19">◉</text>
+  <text x="655" y="634" fill="#eaf2fb" font-size="22" font-weight="600">关系</text>
+  <text x="655" y="658" fill="#ff9ec4" font-size="13.5" opacity=".9">分人</text>
+  <text x="1064" y="632" text-anchor="end" fill="#39506b" font-size="30" font-weight="700">06</text>
+  
+    <circle cx="617" cy="692" r="2.6" fill="#ff9ec4" opacity=".85"/>
+    <text x="633" y="698" fill="#c6d4e4" font-size="16.5">主人：priority 100，意愿地板 0.68</text>
+    <circle cx="617" cy="726" r="2.6" fill="#ff9ec4" opacity=".85"/>
+    <text x="633" y="732" fill="#c6d4e4" font-size="16.5">其他人：恩情分，上限 99</text>
+    <circle cx="617" cy="760" r="2.6" fill="#ff9ec4" opacity=".85"/>
+    <text x="633" y="766" fill="#c6d4e4" font-size="16.5">六级 bond：生人 → 主人</text>
+    <circle cx="617" cy="794" r="2.6" fill="#ff9ec4" opacity=".85"/>
+    <text x="633" y="800" fill="#c6d4e4" font-size="16.5">缺位：主人无条件，别人要攒够</text>
+</g>
+<g>
+  <rect x="1110" y="588" width="503" height="268" rx="16" fill="url(#card)" stroke="url(#stroke)" stroke-width="1"/>
+  <rect x="1110" y="588" width="503" height="3" rx="1.5" fill="#7cc7ff" opacity=".9"/>
+  <circle cx="1144" cy="640" r="21" fill="#7cc7ff" opacity=".12"/>
+  <circle cx="1144" cy="640" r="21" fill="none" stroke="#7cc7ff" stroke-opacity=".45"/>
+  <text x="1144" y="646" text-anchor="middle" fill="#7cc7ff" font-size="19">◇</text>
+  <text x="1178" y="634" fill="#eaf2fb" font-size="22" font-weight="600">意愿 · 表达</text>
+  <text x="1178" y="658" fill="#7cc7ff" font-size="13.5" opacity=".9">说不说、说多少</text>
+  <text x="1587" y="632" text-anchor="end" fill="#39506b" font-size="30" font-weight="700">07</text>
+  
+    <circle cx="1140" cy="692" r="2.6" fill="#7cc7ff" opacity=".85"/>
+    <text x="1156" y="698" fill="#c6d4e4" font-size="16.5">五路：基础 .32 / 心情 .18 / 话题 .18</text>
+    <circle cx="1140" cy="726" r="2.6" fill="#7cc7ff" opacity=".85"/>
+    <text x="1156" y="732" fill="#c6d4e4" font-size="16.5">是谁 .23 / 场合 .09 —— 归一为 1</text>
+    <circle cx="1140" cy="760" r="2.6" fill="#7cc7ff" opacity=".85"/>
+    <text x="1156" y="766" fill="#c6d4e4" font-size="16.5">说多少是累加式，不是乘法</text>
+    <circle cx="1140" cy="794" r="2.6" fill="#7cc7ff" opacity=".85"/>
+    <text x="1156" y="800" fill="#c6d4e4" font-size="16.5">私聊 / 群 / 工作 / 生人 / 被点名</text>
+</g>
+<g>
+  <rect x="1633" y="588" width="503" height="268" rx="16" fill="url(#card)" stroke="url(#stroke)" stroke-width="1"/>
+  <rect x="1633" y="588" width="503" height="3" rx="1.5" fill="#c79bff" opacity=".9"/>
+  <circle cx="1667" cy="640" r="21" fill="#c79bff" opacity=".12"/>
+  <circle cx="1667" cy="640" r="21" fill="none" stroke="#c79bff" stroke-opacity=".45"/>
+  <text x="1667" y="646" text-anchor="middle" fill="#c79bff" font-size="19">✺</text>
+  <text x="1701" y="634" fill="#eaf2fb" font-size="22" font-weight="600">自主</text>
+  <text x="1701" y="658" fill="#c79bff" font-size="13.5" opacity=".9">会自己想</text>
+  <text x="2110" y="632" text-anchor="end" fill="#39506b" font-size="30" font-weight="700">08</text>
+  
+    <circle cx="1663" cy="692" r="2.6" fill="#c79bff" opacity=".85"/>
+    <text x="1679" y="698" fill="#c6d4e4" font-size="16.5">六轴：刺激 / 安静 / 社交 / 消费 / 学 / 歇</text>
+    <circle cx="1663" cy="726" r="2.6" fill="#c79bff" opacity=".85"/>
+    <text x="1679" y="732" fill="#c6d4e4" font-size="16.5">15 类软件画像 + 试错比价</text>
+    <circle cx="1663" cy="760" r="2.6" fill="#c79bff" opacity=".85"/>
+    <text x="1679" y="766" fill="#c6d4e4" font-size="16.5">心跳四路，冷却 40 分钟</text>
+    <circle cx="1663" cy="794" r="2.6" fill="#c79bff" opacity=".85"/>
+    <text x="1679" y="800" fill="#c6d4e4" font-size="16.5">决定完就干：force 跳不过「没手」</text>
+</g>
+<g>
+  <rect x="64" y="876" width="503" height="268" rx="16" fill="url(#card)" stroke="url(#stroke)" stroke-width="1"/>
+  <rect x="64" y="876" width="503" height="3" rx="1.5" fill="#9fdcff" opacity=".9"/>
+  <circle cx="98" cy="928" r="21" fill="#9fdcff" opacity=".12"/>
+  <circle cx="98" cy="928" r="21" fill="none" stroke="#9fdcff" stroke-opacity=".45"/>
+  <text x="98" y="934" text-anchor="middle" fill="#9fdcff" font-size="19">▤</text>
+  <text x="132" y="922" fill="#eaf2fb" font-size="22" font-weight="600">计划</text>
+  <text x="132" y="946" fill="#9fdcff" font-size="13.5" opacity=".9">拆成步</text>
+  <text x="541" y="920" text-anchor="end" fill="#39506b" font-size="30" font-weight="700">09</text>
+  
+    <circle cx="94" cy="980" r="2.6" fill="#9fdcff" opacity=".85"/>
+    <text x="110" y="986" fill="#c6d4e4" font-size="16.5">steps 拼前缀：douyin_open / scroll</text>
+    <circle cx="94" cy="1014" r="2.6" fill="#9fdcff" opacity=".85"/>
+    <text x="110" y="1020" fill="#c6d4e4" font-size="16.5">自己挑动作：烦就只刷，高兴会点赞</text>
+    <circle cx="94" cy="1048" r="2.6" fill="#9fdcff" opacity=".85"/>
+    <text x="110" y="1054" fill="#c6d4e4" font-size="16.5">start / next / finish 三步闭环</text>
+    <circle cx="94" cy="1082" r="2.6" fill="#9fdcff" opacity=".85"/>
+    <text x="110" y="1088" fill="#c6d4e4" font-size="16.5">计划存脑里，换进程不丢</text>
+</g>
+<g>
+  <rect x="587" y="876" width="503" height="268" rx="16" fill="url(#card)" stroke="url(#stroke)" stroke-width="1"/>
+  <rect x="587" y="876" width="503" height="3" rx="1.5" fill="#ffb86b" opacity=".9"/>
+  <circle cx="621" cy="928" r="21" fill="#ffb86b" opacity=".12"/>
+  <circle cx="621" cy="928" r="21" fill="none" stroke="#ffb86b" stroke-opacity=".45"/>
+  <text x="621" y="934" text-anchor="middle" fill="#ffb86b" font-size="19">⚖</text>
+  <text x="655" y="922" fill="#eaf2fb" font-size="22" font-weight="600">判断 · 还嘴</text>
+  <text x="655" y="946" fill="#ffb86b" font-size="13.5" opacity=".9">会判，也会学</text>
+  <text x="1064" y="920" text-anchor="end" fill="#39506b" font-size="30" font-weight="700">10</text>
+  
+    <circle cx="617" cy="980" r="2.6" fill="#ffb86b" opacity=".85"/>
+    <text x="633" y="986" fill="#c6d4e4" font-size="16.5">好坏：经历过 / 对人 / 猜的（置信度）</text>
+    <circle cx="617" cy="1014" r="2.6" fill="#ffb86b" opacity=".85"/>
+    <text x="633" y="1020" fill="#c6d4e4" font-size="16.5">置信度 &lt;0.4 不硬判 → 挂起问主人</text>
+    <circle cx="617" cy="1048" r="2.6" fill="#ffb86b" opacity=".85"/>
+    <text x="633" y="1054" fill="#c6d4e4" font-size="16.5">六种回法：顶 / 冷 / 傻 / 不理 / 委屈 / 记账</text>
+    <circle cx="617" cy="1082" r="2.6" fill="#ffb86b" opacity=".85"/>
+    <text x="633" y="1088" fill="#c6d4e4" font-size="16.5">哪种有效会记住，下次优先</text>
+</g>
+<g>
+  <rect x="1110" y="876" width="503" height="268" rx="16" fill="url(#card)" stroke="url(#stroke)" stroke-width="1"/>
+  <rect x="1110" y="876" width="503" height="3" rx="1.5" fill="#8fd3ff" opacity=".9"/>
+  <circle cx="1144" cy="928" r="21" fill="#8fd3ff" opacity=".12"/>
+  <circle cx="1144" cy="928" r="21" fill="none" stroke="#8fd3ff" stroke-opacity=".45"/>
+  <text x="1144" y="934" text-anchor="middle" fill="#8fd3ff" font-size="19">◌</text>
+  <text x="1178" y="922" fill="#eaf2fb" font-size="22" font-weight="600">卡住 · 问人</text>
+  <text x="1178" y="946" fill="#8fd3ff" font-size="13.5" opacity=".9">不装作没事</text>
+  <text x="1587" y="920" text-anchor="end" fill="#39506b" font-size="30" font-weight="700">11</text>
+  
+    <circle cx="1140" cy="980" r="2.6" fill="#8fd3ff" opacity=".85"/>
+    <text x="1156" y="986" fill="#c6d4e4" font-size="16.5">【卡住的】我弄不了，你能帮我吗</text>
+    <circle cx="1140" cy="1014" r="2.6" fill="#8fd3ff" opacity=".85"/>
+    <text x="1156" y="1020" fill="#c6d4e4" font-size="16.5">办完自动清，不一直挂着</text>
+    <circle cx="1140" cy="1048" r="2.6" fill="#8fd3ff" opacity=".85"/>
+    <text x="1156" y="1054" fill="#c6d4e4" font-size="16.5">收件箱：道歉真假 + 好坏待定</text>
+    <circle cx="1140" cy="1082" r="2.6" fill="#8fd3ff" opacity=".85"/>
+    <text x="1156" y="1088" fill="#c6d4e4" font-size="16.5">inbox / answer 一套入口</text>
+</g>
+<g>
+  <rect x="1633" y="876" width="503" height="268" rx="16" fill="url(#card)" stroke="url(#stroke)" stroke-width="1"/>
+  <rect x="1633" y="876" width="503" height="3" rx="1.5" fill="#d6dbe6" opacity=".9"/>
+  <circle cx="1667" cy="928" r="21" fill="#d6dbe6" opacity=".12"/>
+  <circle cx="1667" cy="928" r="21" fill="none" stroke="#d6dbe6" stroke-opacity=".45"/>
+  <text x="1667" y="934" text-anchor="middle" fill="#d6dbe6" font-size="19">■</text>
+  <text x="1701" y="922" fill="#eaf2fb" font-size="22" font-weight="600">接口 · 规模</text>
+  <text x="1701" y="946" fill="#d6dbe6" font-size="13.5" opacity=".9">可搬运</text>
+  <text x="2110" y="920" text-anchor="end" fill="#39506b" font-size="30" font-weight="700">12</text>
+  
+    <circle cx="1663" cy="980" r="2.6" fill="#d6dbe6" opacity=".85"/>
+    <text x="1679" y="986" fill="#c6d4e4" font-size="16.5">16 工具（kernel 15 / full 16）</text>
+    <circle cx="1663" cy="1014" r="2.6" fill="#d6dbe6" opacity=".85"/>
+    <text x="1679" y="1020" fill="#c6d4e4" font-size="16.5">22 协议路由 + 1 面板</text>
+    <circle cx="1663" cy="1048" r="2.6" fill="#d6dbe6" opacity=".85"/>
+    <text x="1679" y="1054" fill="#c6d4e4" font-size="16.5">34 core + 15 lib 模块 · 0 依赖</text>
+    <circle cx="1663" cy="1082" r="2.6" fill="#d6dbe6" opacity=".85"/>
+    <text x="1679" y="1088" fill="#c6d4e4" font-size="16.5">326 项测试 · DSH 插件 / HTTP 边车</text>
+</g>
+
+<!-- 记忆流 -->
+<text x="64" y="1156" fill="#6d8299" font-size="14" letter-spacing="2">记忆不是存着，是一层一层变得更不像原话</text>
+<g>
+    <rect x="64" y="1172" width="328.6666666666667" height="72" rx="12" fill="#0d1622" stroke="#1d2c40"/>
+    <text x="228.33333333333334" y="1204" text-anchor="middle" fill="#dfe9f5" font-size="18">细节</text>
+    <text x="228.33333333333334" y="1226" text-anchor="middle" fill="#6d8299" font-size="12.5">21 天</text>
+    <path d="M394.6666666666667 1208 l12 0" stroke="#3f5876" stroke-width="1.5"/><path d="M402.6666666666667 1204 l6 4 -6 4" fill="none" stroke="#3f5876" stroke-width="1.5"/>
+  </g><g>
+    <rect x="412.6666666666667" y="1172" width="328.6666666666667" height="72" rx="12" fill="#0d1622" stroke="#1d2c40"/>
+    <text x="577" y="1204" text-anchor="middle" fill="#dfe9f5" font-size="18">卡片</text>
+    <text x="577" y="1226" text-anchor="middle" fill="#6d8299" font-size="12.5">2 年</text>
+    <path d="M743.3333333333334 1208 l12 0" stroke="#3f5876" stroke-width="1.5"/><path d="M751.3333333333334 1204 l6 4 -6 4" fill="none" stroke="#3f5876" stroke-width="1.5"/>
+  </g><g>
+    <rect x="761.3333333333334" y="1172" width="328.6666666666667" height="72" rx="12" fill="#0d1622" stroke="#1d2c40"/>
+    <text x="925.6666666666667" y="1204" text-anchor="middle" fill="#dfe9f5" font-size="18">纲</text>
+    <text x="925.6666666666667" y="1226" text-anchor="middle" fill="#6d8299" font-size="12.5">不老化</text>
+    <path d="M1092 1208 l12 0" stroke="#3f5876" stroke-width="1.5"/><path d="M1100 1204 l6 4 -6 4" fill="none" stroke="#3f5876" stroke-width="1.5"/>
+  </g><g>
+    <rect x="1110" y="1172" width="328.6666666666667" height="72" rx="12" fill="#0d1622" stroke="#1d2c40"/>
+    <text x="1274.3333333333333" y="1204" text-anchor="middle" fill="#dfe9f5" font-size="18">伞</text>
+    <text x="1274.3333333333333" y="1226" text-anchor="middle" fill="#6d8299" font-size="12.5">不老化</text>
+    <path d="M1440.6666666666667 1208 l12 0" stroke="#3f5876" stroke-width="1.5"/><path d="M1448.6666666666667 1204 l6 4 -6 4" fill="none" stroke="#3f5876" stroke-width="1.5"/>
+  </g><g>
+    <rect x="1458.6666666666667" y="1172" width="328.6666666666667" height="72" rx="12" fill="#0d1622" stroke="#1d2c40"/>
+    <text x="1623" y="1204" text-anchor="middle" fill="#dfe9f5" font-size="18">概念</text>
+    <text x="1623" y="1226" text-anchor="middle" fill="#6d8299" font-size="12.5">不老化</text>
+    <path d="M1789.3333333333335 1208 l12 0" stroke="#3f5876" stroke-width="1.5"/><path d="M1797.3333333333335 1204 l6 4 -6 4" fill="none" stroke="#3f5876" stroke-width="1.5"/>
+  </g><g>
+    <rect x="1807.3333333333335" y="1172" width="328.6666666666667" height="72" rx="12" fill="#0d1622" stroke="#1d2c40"/>
+    <text x="1971.6666666666667" y="1204" text-anchor="middle" fill="#dfe9f5" font-size="18">自述</text>
+    <text x="1971.6666666666667" y="1226" text-anchor="middle" fill="#6d8299" font-size="12.5">蜕壳重写</text>
+    
+  </g>
+
+<!-- 底部 -->
+<path d="M64 1342 H2136" stroke="#1e3149" stroke-width="1"/>
+<text x="64" y="1376" fill="#7e94ab" font-size="15">github.com/fangqiuci/feiyu-brain　·　npm i feiyu-brain　·　npx feiyu serve --port 7788</text>
+<text x="2136" y="1376" text-anchor="end" fill="#44607c" font-size="14">DSH 插件 · HTTP 边车 · MIT</text>
+</svg>

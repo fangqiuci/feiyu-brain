@@ -1,8 +1,8 @@
 # feiyu-brain · 功能与版本总览
 
-> 本文档描述 **3.2.3 思维逻辑补丁（2026-12-16）** · npm 最新 3.2.3（2026-12-16）· 零依赖 · Node ≥ 20 · MIT
-> 23 个工具（kernel 22 / full 23）· 45 个 core 模块 + 25 个 lib 模块 · 194 项自测
-> 3.2.3 只调整思维逻辑（观点/原则不重复、给经验留预算）；不含德行/幻想推演/自我想象。
+> 本文档描述 **3.3.1（2026-12-17）** · 上一公开版 3.2.3（2026-12-16）· 零依赖 · Node ≥ 20 · MIT
+> 25 个工具（kernel 24 / full 25）· 48 个 core 模块 + 25 个 lib 模块 · 197 项自测
+> 3.2.3 已发布；3.3.1 包含 3.2.3 修复 + 德行/幻想推演/自我想象 + 记忆真身/数据目录/成本诊断，见 `docs/CHANGELOG.md`
 
 ---
 
@@ -114,7 +114,7 @@ POST /init /wake /observe /feel /say /diary /migrate /snapshot
 
 ---
 
-## 三、版本线（1.9 → 3.2.3）
+## 三、版本线（1.9 → 3.3.1）
 
 | 版本 | 加了什么 | 修了什么 |
 |---|---|---|
@@ -158,10 +158,10 @@ POST /init /wake /observe /feel /say /diary /migrate /snapshot
 ## 五、测试与质量
 
 ```
-selftest         194 项
-test-serve       38 项（30 协议 + 面板）
+selftest         197 项
+test-serve       40 项（30 协议 + 面板）
 test-contract    85 项（宿主验收）
-test-dsh-plugin  35 项（DSH 形态）
+test-dsh-plugin  36 项（DSH 形态）
 test-llm         13 项（六家模型 + 边车）
 test-thinking-deep 42 项（思维边界/并发）
 test-newfeatures 23 项（主动/交互/分支/并发）
@@ -198,5 +198,5 @@ npx feiyu serve --port 7788   # 起边车（29 条协议 + 面板）
 - id: feiyu-brain
   name: feiyu-brain
   config:
-    mode: kernel        # kernel 22 / full 23（多 feiyu_app）
+    mode: kernel        # kernel 24 / full 25（多 feiyu_app）
 ```

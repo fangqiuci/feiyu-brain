@@ -3,7 +3,7 @@ import { gzipSync, gunzipSync } from 'node:zlib';
 // 落盘：<dataDir>/brains/<id>/ 下的一组 JSON。
 //
 // 发布成包之后，路径不能写死到仓库里——宿主可能是任意目录。
-// 优先级：setDataDir() > 环境变量 FEIYU_DATA_DIR > 用户目录（装进 node_modules 时）> 仓库 state/
+// 优先级：setDataDir() > 环境变量 FEIYU_DATA_DIR > FEIYU_HOME > 用户目录（装进 node_modules 时）> 仓库 state/
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -83,12 +83,13 @@ function defaultRoleRoot() {
   return IN_NODE_MODULES ? path.join(USER_FALLBACK, 'roles') : path.join(ROOT, 'roles');
 }
 
-let dataRoot = process.env.FEIYU_DATA_DIR
-  ? path.resolve(process.env.FEIYU_DATA_DIR)
+const ENV_DATA_DIR = process.env.FEIYU_DATA_DIR || process.env.FEIYU_HOME || '';
+let dataRoot = ENV_DATA_DIR
+  ? path.resolve(ENV_DATA_DIR)
   : defaultDataRoot();
 // 数据目录来源：env / explicit / 默认的 repo 或 user-home。
 // 以前没有记 explicit，宿主显式传 dataDir 时还会显示成 default:user-home。
-let dataSource = process.env.FEIYU_DATA_DIR ? 'env' : 'default';
+let dataSource = process.env.FEIYU_DATA_DIR ? 'env' : process.env.FEIYU_HOME ? 'env:FEIYU_HOME' : 'default';
 
 let roleRoot = process.env.FEIYU_ROLE_DIR
   ? path.resolve(process.env.FEIYU_ROLE_DIR)
@@ -108,6 +109,7 @@ export function dataDir() {
 export function dataDirSource() {
   if (dataSource === 'explicit') return 'explicit';
   if (process.env.FEIYU_DATA_DIR) return 'env:FEIYU_DATA_DIR';
+  if (process.env.FEIYU_HOME) return 'env:FEIYU_HOME';
   if (IN_NODE_MODULES) return 'default:user-home';
   try {
     const brains = path.join(ROOT, 'state', 'brains');

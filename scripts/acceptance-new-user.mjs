@@ -1,4 +1,4 @@
-// 3.2.3 新用户安装验收：从解压包开始，模拟"刚装好、还没有鱼"的完整第一天。
+// 3.3.1 新用户安装验收：从解压包开始，模拟"刚装好、还没有鱼"的完整第一天。
 //
 //   PKG=<解压包目录> node acceptance-321.mjs
 //
@@ -21,6 +21,7 @@ process.env.FEIYU_DISABLE_AUTO_LOOP = '1';
 const url = (rel) => pathToFileURL(path.join(PKG, rel)).href;
 const B = await import(url('index.js'));
 const plugin = await import(url('lib/dsh-plugin.mjs'));
+const ALL = plugin.ALL_TOOLS?.length ?? 25;
 
 let pass = 0;
 const fails = [];
@@ -53,7 +54,7 @@ function freshPlugin(tag, { roles = null, autoBirth = true, mode = 'full' } = {}
 section('1. 包完整性（新用户拿到的压缩包）');
 {
   const pj = JSON.parse(fs.readFileSync(path.join(PKG, 'package.json'), 'utf8'));
-  ok('package.json 是 feiyu-brain 3.2.3', pj.name === 'feiyu-brain' && pj.version === '3.2.3', pj.name + '@' + pj.version);
+  ok('package.json 版本与源码一致', pj.name === 'feiyu-brain' && pj.version === B.VERSION, pj.name + '@' + pj.version + ' vs ' + B.VERSION);
   ok('零运行依赖', !pj.dependencies || Object.keys(pj.dependencies).length === 0);
   ok('声明 Node >= 20', String(pj.engines?.node || '').includes('20'), pj.engines?.node);
   ok('DSH bundle 补丁入口存在', pj.dsh?.bundle?.patch === './cordis.patch.yml' && fs.existsSync(path.join(PKG, 'cordis.patch.yml')));
@@ -69,6 +70,8 @@ section('1. 包完整性（新用户拿到的压缩包）');
   const yml = fs.readFileSync(path.join(PKG, 'cordis.patch.yml'), 'utf8');
   ok('cordis 默认 10 年档 + 曲线', /ttlPolicy:\s*curve/.test(yml) && /curveHalfLifeDays:\s*166/.test(yml) && /windowDays:\s*3650/.test(yml));
   ok('cordis 没把 autoBirth 关掉', /autoBirth:\s*true/.test(yml));
+  // 工具白名单必须覆盖全部工具，否则新装用户拿不到新工具（virtue/fantasy 就是这样漏的）。
+  ok('cordis 工具白名单没有漏工具', /-\s*virtue\b/.test(yml) && /-\s*fantasy\b/.test(yml), '缺 virtue/fantasy');
 }
 
 // ── 2. 新装 DSH：空目录 → 自动出生 ─────────────────────────
@@ -76,7 +79,7 @@ section('2. 新装即用：没有脑，第一次看状态就出生');
 let t1;
 {
   t1 = freshPlugin('dsh');
-  ok('注册了 full 模式 23 个工具', t1.tools.length === 23, '实际 ' + t1.tools.length);
+  ok(`注册了 full 模式 ${ALL} 个工具`, t1.tools.length === ALL, '实际 ' + t1.tools.length);
   const status = await t1.tool('feiyu_status').execute({ id: 'u' });
   ok('status 成功', status?.ok === true);
   ok('空目录自动长出 brain.json', fs.existsSync(path.join(t1.dir, 'brains', 'u', 'brain.json')));
@@ -268,12 +271,12 @@ section('8. 新用户最怕的：脑文件坏了');
 }
 
 // ── 9. 边车：新用户起一个 HTTP 服务 ────────────────────────
-section('9. 边车：空目录起服务，35 条路由');
+section('9. 边车：空目录起服务，37 条路由');
 {
   const dir = tmp('serve');
   B.configure({ dataDir: dir });
   const { createServer, ROUTE_LIST } = await import(url('lib/serve.mjs'));
-  ok('路由表 35 条', ROUTE_LIST.length === 35, String(ROUTE_LIST.length));
+  ok('路由表 37 条', ROUTE_LIST.length === 37, String(ROUTE_LIST.length));
   const server = createServer(B, { id: 's' });
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   const port = server.address().port;
@@ -310,7 +313,7 @@ section('10. 纯 Node 宿主：把包放进 node_modules 后 import');
 }
 
 // ── 12. 全工具 / 全路由冒烟：一个都不许崩 ───────────────────
-section('11. 全部 23 个工具 / 35 条路由：空参数也不许 500/throw');
+section(`11. 全部 ${ALL} 个工具 / 37 条路由：空参数也不许 500/throw`);
 {
   const schemaBad = [];
   const threw = [];
@@ -325,8 +328,8 @@ section('11. 全部 23 个工具 / 35 条路由：空参数也不许 500/throw')
       threw.push(tool.name + ':' + String(e.message).slice(0, 60));
     }
   }
-  ok('23 个工具都有 name/description/parameters/execute', schemaBad.length === 0, schemaBad.join(','));
-  ok('空参数调用 23 个工具都不 throw', threw.length === 0, threw.join(' | '));
+  ok(`${ALL} 个工具都有 name/description/parameters/execute`, schemaBad.length === 0, schemaBad.join(','));
+  ok(`空参数调用 ${ALL} 个工具都不 throw`, threw.length === 0, threw.join(' | '));
 
   const dir = tmp('routes');
   B.configure({ dataDir: dir });
@@ -364,7 +367,7 @@ section('12. README 承诺');
   ok('写了 Node ≥ 20 / 零依赖', readme.includes('Node ≥ 20') && readme.includes('零依赖'));
   ok('写了新装自动出生 + autoBirth:false', readme.includes('autoBirth') && readme.includes('小鲸鱼'));
   ok('写了老鱼不会被默认卡覆盖', readme.includes('老鱼') && readme.includes('不会被默认卡覆盖'));
-  ok('README 写当前补丁版和上一公开版', readme.includes('3.2.3') && readme.includes('3.2.2'));
+  ok('README 写了当前版本与上一公开版', readme.includes('3.3.1') && readme.includes('3.2.1'));
 }
 
 console.log('\n' + '─'.repeat(44));
@@ -373,5 +376,5 @@ if (fails.length) {
   for (const f of fails) console.log('  ✘ ' + f);
   process.exit(1);
 }
-console.log('3.2.3 新用户安装验收通过 ✔');
+console.log(`${B.VERSION} 新用户安装验收通过 ✔`);
 process.exit(0);

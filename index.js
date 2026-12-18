@@ -59,6 +59,18 @@ function clearStuck(brain) {
 }
 import { judgeValue, pendJudgment, settleJudgment, pendingJudgments } from './core/value.js';
 import {
+  ensureVirtue, virtueLine, biasOf as virtueBias, recordDeed, detectDeed, recentDeeds, guiltOf,
+  computeVirtueDrift, applyVirtueDrift, needVirtueDrift, VIRTUE_INTERVAL,
+} from './core/virtue.js';
+import {
+  imagine as fantasyImagine, commitFantasy, settleFantasy, fantasyLine, fantasyStats, daydream as fantasyDaydream,
+  MOVES as FANTASY_MOVES,
+} from './core/fantasy.js';
+import {
+  imagineSelf as imagineSelfCore, selfImagineLine as selfImagineLineCore,
+  selfImagineState as selfImagineStateCore,
+} from './core/self-imagination.js';
+import {
   initThinking, learnTurn as learnTurnRaw, retrieveThinking, thinkingSection,
   THINK_STATIC, THINK_LIMITS,
   coldStartDilemmas, coldStartFor as coldStartForRaw, absorbColdStart, migratePlan, migrateSubmit,
@@ -96,6 +108,17 @@ import {
 
 const DEFAULT_ID = 'default';
 const cache = new Map();
+
+/**
+ * 这一份代码是什么版本 —— 内测要能报版本号，否则"我这边有问题"没法定位。
+ * 读不到就当 'unknown'，绝不能因为 package.json 坏了让整个插件起不来。
+ */
+export const VERSION = (() => {
+  try {
+    const raw = fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8');
+    return String(JSON.parse(raw).version ?? 'unknown');
+  } catch { return 'unknown'; }
+})();
 
 /* 全局开关（configure 改） */
 let shadowMode = false;        // 影子模式：算但不写人设，全记进 shadow.jsonl
@@ -715,7 +738,7 @@ function calendarWakeLines(brain, cue = '', now = nowMs()) {
   return seg;
 }
 
-export const WAKE_SECTIONS = ['persona', 'install', 'self', 'coldStart', 'elsewhere', 'desire', 'thought', 'hunger', 'voice', 'thinking', 'time', 'today', 'ask', 'emotionAsk', 'wants', 'expect', 'threads', 'relation', 'bond', 'concept', 'flow', 'body', 'mood', 'recent', 'memory', 'exchange', 'search', 'stuck'];
+  export const WAKE_SECTIONS = ['persona', 'install', 'self', 'virtue', 'coldStart', 'elsewhere', 'desire', 'fantasy', 'imagine', 'thought', 'hunger', 'voice', 'thinking', 'time', 'today', 'ask', 'emotionAsk', 'wants', 'expect', 'threads', 'relation', 'bond', 'concept', 'flow', 'body', 'mood', 'recent', 'memory', 'exchange', 'search', 'stuck'];
 
 /**
  * 唤醒拆两层：**稳定前缀**（人设 + 思维协议，跨轮不变，可缓存）和**易变尾部**
@@ -727,7 +750,7 @@ export const WAKE_SECTIONS = ['persona', 'install', 'self', 'coldStart', 'elsewh
  *
  * @returns {{stable:string, volatile:string}}
  */
-export const WAKE_STABLE_SECTIONS = ['persona', 'thinking'];
+export const WAKE_STABLE_SECTIONS = ['persona', 'virtue', 'thinking'];
 export function wakeLayers(id = DEFAULT_ID, cue = null, opts = {}) {
   const budget = Number.isFinite(opts?.budget) ? Number(opts.budget) : 700;
   const textOf = (v) => (typeof v === 'string' ? v : String(v?.text ?? ''));
@@ -756,7 +779,7 @@ export function hysteresisWindow(messages, { keep = 8, max = 16 } = {}) {
   return list;
 }
 /** 预算不够时的砍法：越靠后越先砍。thinking 紧跟身份，且不参与预算裁剪。 */
-const WAKE_PRIORITY = ['persona', 'self', 'elsewhere', 'thinking', 'install', 'coldStart', 'time', 'today', 'ask', 'emotionAsk', 'desire', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'concept', 'bond', 'memory', 'recent', 'mood', 'flow', 'exchange', 'body', 'search', 'stuck'];
+  const WAKE_PRIORITY = ['persona', 'self', 'virtue', 'elsewhere', 'thinking', 'install', 'coldStart', 'time', 'today', 'ask', 'emotionAsk', 'desire', 'fantasy', 'imagine', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'concept', 'bond', 'memory', 'recent', 'mood', 'flow', 'exchange', 'body', 'search', 'stuck'];
 
 /**
  * 把唤醒拆成两块：身份（人设卡+此刻）和判断（思维层）。
@@ -770,7 +793,7 @@ export function wakeParts(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   const identity = wakeLine(id, eventOrCue, { ...opts, sections: all.length ? all : ['persona'] });
   const cue = eventOrCue?.who !== undefined ? eventOrCue : toCue(eventOrCue);
   const text = typeof cue === 'string' ? cue
-    : (Array.isArray(cue?.words) ? (cue?.text || cue.words.join(' ')) : (cue?.text ?? cue?.words ?? ''));
+    : Array.isArray(cue?.words) ? (cue?.text || cue.words.join(' ')) : (cue?.text ?? cue?.words ?? '');
   const th = thinkingSection(b, text, { limit: THINK_LIMITS[thinkingPolicy] ?? 2 });
   const dynamic = th.text.replace(/^【她的思维】\s*\n?/, '').trim();
   const thinking = clipThinking(THINK_STATIC + (dynamic ? '\n' + dynamic : ''));
@@ -893,6 +916,12 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   const nar = brain.self?.narrativeText ?? brain.self?.narrative;
   if (nar) seg.self = `【我是谁】${nar}`;
 
+  // 「什么德性」——不是脾气，是底线：答应的还不还、自己人护不护、下不下得来台
+  try {
+    const vLine = virtueLine(brain);
+    if (vLine) seg.virtue = `【德行】${vLine}`;
+  } catch { /* 德行读失败不影响唤醒 */ }
+
   // 冷启动没答完时提醒宿主：这是她长初始倾向的入口，不是摆设。
   try {
     const cs = brain.thinking?.coldStart;
@@ -904,7 +933,7 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
     const pending = dilemmas.filter((d) => !doneId.has(String(d?.id ?? ''))
       && !doneScene.has(String(d?.scene ?? '')) && !doneScene.has(String(d?.ask ?? '')));
     if (pending.length) {
-      seg.coldStart = `【冷启动】还有 ${pending.length} 道题没答；feiyu_coldstart 取题/交答复。`;
+      seg.coldStart = `【冷启动】未答 ${pending.length} 题`;
     }
   } catch { /* 冷启动读失败不影响唤醒 */ }
 
@@ -1072,6 +1101,18 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
     if (dLine) seg.desire = '【意愿】' + dLine;
   } catch (e) { logOnce('[brain] 意愿算失败（已忽略）：' + (e?.message ?? e)); }
 
+  // 心里那遍还没演完：她想动手之前先猜了一遍"这么说会怎样"
+  try {
+    const fLine = fantasyLine(brain);
+    if (fLine) seg.fantasy = fLine;
+  } catch { /* 推演读失败不影响唤醒 */ }
+
+  // 她自己的白日梦/走神：只在最近想过时出现，明确标成胡思乱想，不当事实
+  try {
+    const iLine = selfImagineLineCore(brain, nowMs());
+    if (iLine) seg.imagine = iLine;
+  } catch { /* 想象读失败不影响唤醒 */ }
+
   // 这会儿愿意说多少——**情绪 + 话题 + 场合一起算**，不是按场景定死
   let voice = null;
   try {
@@ -1109,7 +1150,7 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
     const hit = retrieve(cue, memForHit, {
       ...(Number.isFinite(opts?.retrievalMaxItems) ? { maxItems: Math.max(1, Math.floor(opts.retrievalMaxItems)) } : {}),
     });
-    if (hit.text) seg.memory = `【想到的】\n${clipMemoryForWake(hit.text)}`;
+    if (hit.text) seg.memory = `【想到的】\n${memoryScaleTag(brain)}${clipMemoryForWake(hit.text)}`;
 
     // memoryV2：shadow 只记录对比，不改她说话；active 才替换记忆段。
     const v2mode = opts?.memoryV2Mode ?? memoryV2Mode(brain);
@@ -1139,7 +1180,7 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
           active: v2mode === 'active',
         };
         if (v2mode === 'active' && v2.claims >= 2 && opts?.memoryV2Active !== false && relevantText) {
-          seg.memory = `【想到的】\n${clipMemoryForWake(relevantText)}`;
+          seg.memory = `【想到的】\n${memoryScaleTag(brain)}${clipMemoryForWake(relevantText)}`;
         }
       } catch (e) { logOnce('[brain] memoryV2 唤醒对比失败（已忽略）：' + (e?.message ?? e)); }
     }
@@ -1183,12 +1224,24 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
     out.push(text);
     used += text.length;
   }
+  // 安装提示只有真的进了这次唤醒才算“已展示”；
+  // 以前 budget < 300 时准备了却永远没显示，还把 seen 标记写死。
   if (out.some((x) => String(x).startsWith('【安装提示】'))) {
     brain.meta = brain.meta ?? {};
     brain.meta.installNoticeSeen = true;
     scheduleSave(brain);
   }
   return out.join('\n');
+}
+
+/** 唤醒里让“记忆长大了”可感知：只报数量/跨度，不把全部经历塞回去。 */
+function memoryScaleTag(brain) {
+  const shards = brain?.memory?.shards && typeof brain.memory.shards === 'object' ? brain.memory.shards : {};
+  const years = Object.keys(shards).length;
+  let total = 0;
+  for (const s of Object.values(shards)) total += Number(s?.count ?? 0);
+  if (!total) total = Array.isArray(brain?.memory?.episodes) ? brain.memory.episodes.length : 0;
+  return total ? `（记得 ${total} 条 · ${years || 1} 年）\n` : '';
 }
 
 /**
@@ -1357,12 +1410,23 @@ function observeCore(id = DEFAULT_ID, event = {}, opts = {}) {
 
   // 带情绪的事件：先让她有感受，再记下来。
   // 否则 episode 记的是"这件事之前"的心情，日记里就变成时间错位。
-  if (doRemember && Number.isFinite(Number(ev.valence))) {
+  // 德性账先记：这样 feel 里的 guiltOf 才能读到这次亏心（失信/越界）。
+  let deed = null;
+  try {
+    const deedWho = ev.who ?? ev.sender ?? '';
+    deed = detectDeed(ev.text ?? ev.what ?? '', { who: deedWho, self: Boolean(ev.self ?? ev.isSelf) });
+    if (deed) recordDeed(brain, deed, at);
+  } catch (e) { logOnce('[brain] 德行记账失败（已忽略）：' + (e?.message ?? e)); }
+  const hasValence = Number.isFinite(Number(ev.valence));
+  const needGuilt = Boolean(deed && (deed.kind === '失信' || deed.kind === '越界'));
+  if (doRemember && (hasValence || needGuilt)) {
     try {
       feel(id, {
-        valence: Math.max(-1, Math.min(1, Number(ev.valence))),
+        valence: hasValence ? Math.max(-1, Math.min(1, Number(ev.valence))) : 0,
         intensity: Number.isFinite(Number(ev.intensity)) ? Math.max(0, Math.min(1, Number(ev.intensity))) : 0.5,
         what: ev.what ?? ev.text ?? '',
+        who: ev.who ?? ev.sender ?? '',
+        deedKind: deed?.kind ?? '',
       });
     } catch (e) {
       logOnce(`[brain] 事件自带情绪但算失败（已忽略）：${e?.message ?? e}`);
@@ -1576,6 +1640,18 @@ function observeCore(id = DEFAULT_ID, event = {}, opts = {}) {
   // 她刚问过“今天是什么日子”，下一句像回答就记成候选意义；不像就不硬收。
   try { learnCalendarAnswer(brain, ev.text ?? ev.what ?? '', at); } catch { /* 学不到不影响聊天 */ }
   try { handleEmotionProposalAnswer(brain, ev.text ?? ev.what ?? '', ev.who ?? ev.sender ?? ''); } catch { /* 确认失败不影响聊天 */ }
+
+  // ── 幻想推演：上一轮她赌的那一手，现实回来了没有 ──
+  try {
+    if (fantasyStats(brain).active) {
+      const reaction = Number.isFinite(Number(ev.valence))
+        ? Number(ev.valence)
+        : judgeValue(brain, { who, text: ev.text ?? '', valence: 0 }).good;
+      const r = settleFantasy(brain, { reaction, text: ev.text ?? '' }, at);
+      if (r.ok) appendAudit(id, { kind: 'fantasy', hit: r.hit, move: r.move, pred: r.prediction, actual: r.actual });
+    }
+  } catch (e) { logOnce('[brain] 推演对账失败（已忽略）：' + (e?.message ?? e)); }
+
   refreshBrief(brain);
   scheduleSave(brain);
   return { brain, consistent, conflicting, label: brain.meta.lastLabel, evolved: doEvolve, remembered: doRemember };
@@ -1771,6 +1847,18 @@ export function settleBrain(id = DEFAULT_ID, now = nowMs()) {
       }
     } catch (e) { logOnce('[brain] 人格漂移算失败（已忽略）：' + (e?.message ?? e)); }
 
+    // 德行漂移：7 天一次、一次总和 ≤0.02 —— 一次失约不改人，十次才动
+    // 和人格漂移分开：人格是"脾气"，德行是"底线"，两者节奏不一样
+    try {
+      if (needVirtueDrift(brain, now)) {
+        const { delta: wantV, why: whyV } = computeVirtueDrift(brain, now);
+        const appliedV = applyVirtueDrift(brain, wantV, now);
+        if (Object.keys(appliedV).length) {
+          appendAudit(id, { kind: 'virtue-drift', applied: appliedV, why: whyV });
+        }
+      }
+    } catch (e) { logOnce('[brain] 德行漂移算失败（已忽略）：' + (e?.message ?? e)); }
+
     // 落空：到了日子还没兑现的，算"凉"——不是被骂那种难过，是慢慢凉
     try {
       const missed = settleExpectations(brain.memory, now);
@@ -1799,6 +1887,112 @@ export function settleBrain(id = DEFAULT_ID, now = nowMs()) {
     if (archived.length) appendAudit(id, { kind: 'aging', archived: archived.length });
   }
   return brain;
+}
+
+/* ── 德行 / 幻想推演（对外接口） ─────────────────────────────── */
+
+/** 看她的德性：六轴现值 + 一句概括 + 这四个倾向会怎么影响说话 */
+export function virtueState(id = DEFAULT_ID) {
+  const brain = ensureBrain(id);
+  const de = ensureVirtue(brain);
+  return {
+    axes: { ...de.axes },
+    born: { ...de.born },
+    line: virtueLine(brain),
+    bias: virtueBias(brain),
+    deeds: Number(de.stats?.deeds ?? 0),
+    recent: recentDeeds(brain, 8),
+    nextDriftAt: Number(de.lastDriftAt ?? 0) + VIRTUE_INTERVAL,
+  };
+}
+
+/** 记一笔德行账（宿主/主人可以显式记：守信、失信、护短、记恩、认错、越界、冷落） */
+export function virtueDeed(id = DEFAULT_ID, deed = {}) {
+  const brain = ensureBrain(id);
+  const rec = recordDeed(brain, deed, nowMs());
+  if (rec) {
+    appendAudit(id, { kind: 'virtue-deed', deed: rec.kind, who: rec.who, weight: rec.weight });
+    saveBrain(brain);
+  }
+  return { ok: Boolean(rec), deed: rec, axes: { ...ensureVirtue(brain).axes } };
+}
+
+/** 手动结算一次德行漂移（不等到 7 天） */
+export function virtueDrift(id = DEFAULT_ID, now = nowMs()) {
+  const brain = ensureBrain(id);
+  const { delta, why } = computeVirtueDrift(brain, now);
+  const applied = applyVirtueDrift(brain, delta, now);
+  saveBrain(brain);
+  return { ok: true, applied, why, axes: { ...ensureVirtue(brain).axes } };
+}
+
+/** 在心里演一遍：她会怎么接，赌多大 */
+export function fantasyRun(id = DEFAULT_ID, { who = '', text = '', moves = [], target = null } = {}) {
+  const brain = ensureBrain(id);
+  const w = String(who || brain.relation?.address || '');
+  const tg = target ?? {
+    p: Number(bondOf(brain.memory, w)?.score ?? 0.5),
+    grudge: Number(brain.meta?.grudges?.[w]?.level ?? 0),
+    // target.mood 是“对方最近的心情”，不能拿她自己的 PAD 顶。
+    // 宿主有对方情绪就显式传 target；没有就按中性 0 算。
+    mood: 0,
+    bond: Math.min(1, Number(brain.memory?.impressions?.[w]?.count ?? 0) / 20),
+  };
+  const r = fantasyImagine(brain, { who: w, text, target: tg, moves });
+  return { ...r, who: w, target: tg };
+}
+
+/** 她真选了哪一手 → 挂起来等现实对账 */
+export function fantasyCommit(id = DEFAULT_ID, { who = '', move = '', prediction = null } = {}) {
+  const brain = ensureBrain(id);
+  const rec = commitFantasy(brain, { who, move, prediction });
+  if (rec) saveBrain(brain);
+  return { ok: Boolean(rec), rec };
+}
+
+/** 现实回来了：对账，猜错要记住 */
+export function fantasySettle(id = DEFAULT_ID, { reaction = 0, text = '' } = {}) {
+  const brain = ensureBrain(id);
+  const r = settleFantasy(brain, { reaction, text }, nowMs());
+  if (r.ok) { appendAudit(id, { kind: 'fantasy-settle', hit: r.hit, move: r.move }); saveBrain(brain); }
+  return r;
+}
+
+/** 没事的时候做个白日梦：演一段"如果他…我大概…"，只进幻想池，不进真实记忆 */
+export function fantasyDream(id = DEFAULT_ID, { topic = '', who = '' } = {}) {
+  const brain = ensureBrain(id);
+  const w = String(who || brain.relation?.address || '');
+  const rec = fantasyDaydream(brain, { topic, who: w });
+  if (!rec) return { ok: false, reason: '没有可演的题材' };
+  addImagination(brain.memory, rec, nowMs());
+  // 白日梦只进想象池；不往【惦记】里加真实 thread，不然“只进 imagination”就是假的。
+  saveBrain(brain);
+  return { ok: true, dream: rec, stats: fantasyStats(brain) };
+}
+
+/** 推演校准分（面板用） */
+export function fantasyReport(id = DEFAULT_ID) {
+  const brain = ensureBrain(id);
+  return fantasyStats(brain);
+}
+
+/* ── 自我想象：她自己虚构/胡思乱想，不混进真实经历 ───────────── */
+
+/** 让她自己编一段；force=true 无视冷却。产物只进 imagination 池。 */
+export function selfImagine(id = DEFAULT_ID, { now = nowMs(), force = false, random } = {}) {
+  const brain = ensureBrain(id);
+  const rec = imagineSelfCore(brain, { now, force, ...(typeof random === 'function' ? { random } : {}) });
+  if (rec) saveBrain(brain);
+  return rec;
+}
+
+/** 唤醒段用：最近 6 小时想过才给一行 */
+export function selfImagineLine(id = DEFAULT_ID, now = nowMs()) {
+  return selfImagineLineCore(ensureBrain(id), now);
+}
+
+export function selfImagineState(id = DEFAULT_ID) {
+  return selfImagineStateCore(ensureBrain(id));
 }
 
 /* ── 快照 / 回滚 ─────────────────────────────────────────────── */
@@ -2066,6 +2260,26 @@ export function feel(id = DEFAULT_ID, event = {}, opts = {}) {
       if (off.a) b0.affect.a = Number(Math.max(-1, Math.min(1, Number(b0.affect.a ?? 0) + off.a)).toFixed(3));
     }
   } catch { /* 忽略 */ }
+
+  // 亏心：自己刚失约/越界，PAD 偏负；只是被骂不会内疚（那是委屈）。
+  try {
+    const b0 = ensureBrain(id);
+    const dk = String(event?.deedKind ?? '');
+    if ((dk === '失信' || dk === '越界') && b0.affect) {
+      const g = guiltOf(b0, { kind: dk, who: String(event?.who ?? event?.sender ?? '') });
+      if (g > 0) {
+        const dp = -g * 0.35, da = g * 0.10, dd = -g * 0.15;
+        b0.affect.p = Number(Math.max(-1, Math.min(1, Number(b0.affect.p ?? 0) + dp)).toFixed(3));
+        b0.affect.a = Number(Math.max(-1, Math.min(1, Number(b0.affect.a ?? 0) + da)).toFixed(3));
+        b0.affect.d = Number(Math.max(-1, Math.min(1, Number(b0.affect.d ?? 0) + dd)).toFixed(3));
+        if (Array.isArray(r?.pad)) {
+          r.pad[0] = Number(Math.max(-1, Math.min(1, Number(r.pad[0] ?? 0) + dp)).toFixed(3));
+          r.pad[1] = Number(Math.max(-1, Math.min(1, Number(r.pad[1] ?? 0) + da)).toFixed(3));
+          r.pad[2] = Number(Math.max(-1, Math.min(1, Number(r.pad[2] ?? 0) + dd)).toFixed(3));
+        }
+      }
+    }
+  } catch { /* 内疚偏置失败不影响主流程 */ }
 
   // 长期情绪的底色：只偏"状态"，不改人格
   try {
@@ -3928,6 +4142,9 @@ export function pulse(id = DEFAULT_ID, { scene = '', now = Date.now() } = {}) {
     now,
   });
   if (r.pulsed) appendAudit(id, { kind: 'pulse', thought: r.thought.thought, intensity: Number(r.thought.intensity.toFixed(2)) });
+  // 心跳时也走个神：有冷却（2 小时），只进 imagination 池，不生成真实经历。
+  let imagined = null;
+  try { imagined = imagineSelfCore(brain, { now }); } catch { /* 想象失败不挡心跳 */ }
   saveBrain(brain);
   // 出口：念头本身就是"思维"，转成意图交给宿主；
   // 手接没接由宿主决定——没接就只是"想"。
@@ -3946,6 +4163,8 @@ export function pulse(id = DEFAULT_ID, { scene = '', now = Date.now() } = {}) {
   if (chooseInit && r.pulsed) brain.mind.lastInitiativeAt = now;
   return {
     ...r,
+    imagine: imagined,
+    imagineLine: selfImagineLineCore(brain, now),
     dispatch,
     initiative: init ?? null,
     want: pulseWant,

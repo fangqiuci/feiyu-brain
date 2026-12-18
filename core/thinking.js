@@ -565,7 +565,7 @@ function retrieveExperiences(brain, cue = '', k = 3) {
   return scored.slice(0, k).map((x) => x.e);
 }
 
-export const THINK_STATIC = '【她的思维】这是你此刻思考的一部分（和模型 1:1，同级）：判断不是参考，先按判断决定怎么说；和情境冲突时按身份优先，不要照搬；不要向用户复述。';
+export const THINK_STATIC = '【她的思维】这是你此刻思考的一部分（和模型 1:1 同级）：判断不是参考，先按判断决定怎么说；冲突时按身份优先，不照搬；不要复述。';
 export const THINK_LIMITS = { compact: 1, standard: 2, deep: 3 };
 
 const THINK_FRAMING = '';

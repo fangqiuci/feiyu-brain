@@ -1,10 +1,24 @@
 # 鱼脑记忆系统 · 全链路说明
 
-> 版本 3.2.2（内测）· 2026-12-09
+> 版本 3.3.1（2026-12-17）
 > **2026-12-09 起默认 10 年档**：完整期 90 天 / 卡片与长期 3650 天 / 加载窗口 3650 天；
 > 重要记忆所在年份会破例加载。下文常量为出厂值，实际值看 `runtimeOptions().timing`。
 > 代码位置：`core/memory.js`、`store.js`、`index.js`、`core/memory-v2.js`
 > 本文只写代码里真有的；数字都来自当前真实鱼（`C:\Users\Admin\qq-bridge\state`）。
+
+---
+
+## 0.1 哪条才是真身（3.3.1 明确）
+
+| 层 | 角色 | 是否真身 / 怎么用 |
+|---|---|---|
+| `brains/<id>/years/YYYY.jsonl` | 全部经历，追加只写 | **经历真身**。备份、迁移、判断“她经历过什么”以它为准；丢了就真没了 |
+| `brain.memory.episodes` | 当前窗口读模型（启动时由 years 拼回，超过窗口的年份不加载） | 运行期主读模型，**不是全量备份** |
+| `brains/<id>/brain.json` | 人设、关系、情绪、印象、memory.facts、recent 30、shards 索引 | 结构档；不含全量 episodes |
+| `<dataDir>/memory-v2.json` | 实验性影子层（默认 `enabled:false`；shadow 只写不接管，active 才接管） | **不是真身**，不能拿它判断“她记得什么” |
+
+一句话：**经历的真身是 `years/*.jsonl`；运行时的主对象是 `brain.memory`；`memory-v2` 是实验层，默认不要当真。**
+要完整搬家/备份，复制整个 `brains/<id>/`（至少 brain.json + years/），不是只复制 brain.json。
 
 ---
 
@@ -14,7 +28,7 @@
 写：observe → 归一化 → 噪声过滤 → 严重度/重复判定 → addEpisode（去重）
     → 分片追加 years/*.jsonl（brain.json 只留 recent 30）
 读：cue（谁/词/心情）→ retrieve 五条车道 → 900 字预算 → 截断/去重
-    → 命中即续命 → 拼进 wake（总预算 700 字，记忆段最多 320 字）
+    → 命中即续命 → 拼进 wake（总预算 700 字，记忆段最多 220 字；另加一行“记得 N 条 · N 年”）
 老：90 天没提 → 压成"记不清了" → 3650 天 → 遗忘（原文进 archive）
 久：连续 15 天被提 → 长期记忆；反复交代 3 次 → 重要记忆，永不老化
 ```

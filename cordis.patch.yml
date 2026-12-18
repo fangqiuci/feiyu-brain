@@ -30,13 +30,12 @@
 
         # 注入分档：full（默认，和老版本完全一致）| smart（群里没点名时只注入精简版）
         # smart 下：私聊/@她/文本里出现她的名字 → 依然全量；只有"群里没点名"才省。
-        # 实测每次省 40%~56% 的注入 token（约 120 token/次）。
         injectTier: full
         # 宿主不说场合时按什么算。private（默认，等于不分档）| group（QQ 群桥接配这个）
         defaultAudience: private
 
         # 她的档案放哪。
-        # 留空 = 环境变量 FEIYU_DATA_DIR；再没有就按包位置推——
+        # 留空 = 环境变量 FEIYU_DATA_DIR / FEIYU_HOME；再没有就按包位置推——
         #   仓库内开发 → <仓库>/state
         #   装进 node_modules → 用户目录 ~/.feiyu-brain/state（不会写进只读的包目录）
         dataDir: ""
@@ -53,6 +52,8 @@
           - observe
           - tick
           - feel
+          - virtue
+          - fantasy
           - calendar
           - capability
           - intent

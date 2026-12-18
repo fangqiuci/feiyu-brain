@@ -1,6 +1,6 @@
 # feiyu-brain 架构与维护地图
 
-> 3.2.3 思维逻辑补丁（2026-12-16）· 给自己复习用。先看结构，再看数据流，最后看测试和发版。
+> 3.3.1（2026-12-17；上一公开版 3.2.3）· 给自己复习用。先看结构，再看数据流，最后看测试和发版。
 
 ## 一、一句话定位
 
@@ -286,7 +286,7 @@ node scripts/release.mjs
 产物：
 
 ```
-dist/feiyu-brain-3.2.3.tgz
+dist/feiyu-brain-3.1.4.tgz
 dist/astrbot_plugin_feiyu_brain.zip
 dist/dafeiyu-feiyu-brain-A.zip
 ```

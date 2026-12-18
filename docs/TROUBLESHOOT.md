@@ -85,7 +85,7 @@ $env:ELECTRON_RUN_AS_NODE="1"
 | 情况 | 数据落在哪 |
 |---|---|
 | 显式配了 `dataDir` | 你配的地方 |
-| 环境变量 `FEIYU_DATA_DIR` | 那儿 |
+| 环境变量 `FEIYU_DATA_DIR`（旧名 `FEIYU_HOME` 也认；DATA_DIR 优先） | 那儿 |
 | 仓库内开发 | `<仓库>/state` |
 | **装进 node_modules** | **`~/.feiyu-brain/state`** |
 

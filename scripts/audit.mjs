@@ -99,6 +99,8 @@ for (const m of readme.matchAll(/(\d+)\s*个\*?\*?工具/g)) {
   feiyu_think: { text: '在吗' },
   feiyu_learn: { draft: '听着就累。总之早点睡。', final: '听着就累。谁惹的？', scene: '老爹说累' },
   feiyu_migrate: { action: 'status' },
+  feiyu_virtue: { action: 'show' },
+  feiyu_fantasy: { action: 'report' },
     feiyu_status: {}, feiyu_wake: {}, feiyu_observe: { text: '今天被夸了' }, feiyu_tick: {},
     feiyu_feel: { text: '被骂了', valence: -0.8 }, feiyu_capability: { action: 'list' },
     feiyu_calendar: { action: 'today' },

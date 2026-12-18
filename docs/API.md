@@ -1,15 +1,16 @@
-# API 边界（3.2.3）
+# API 边界（3.3.1）
 
 > 由 `node scripts/check-api.mjs --write` 生成，不要手改。
 
-共 251 个导出。
+共 263 个导出。
 
-## life（19）
+## life（20）
 
 出生、配置、数据目录、存/取整条鱼
 
 ```
 api.life.PACK_FORMAT
+api.life.VERSION
 api.life.birth
 api.life.configure
 api.life.createBrain
@@ -338,6 +339,38 @@ api.snapshot.snapshotBrain
 api.snapshot.writeDiary
 api.snapshot.SNAPSHOT_KEEP_PER_FAMILY
 api.snapshot.SNAPSHOT_KEEP_TOTAL
+```
+
+## virtue（3）
+
+德行：六轴、德行账、漂移（她做不做得出来）
+
+```
+api.virtue.virtueState
+api.virtue.virtueDeed
+api.virtue.virtueDrift
+```
+
+## fantasy（5）
+
+幻想推演：先演一遍、挂起、对账、白日梦（她大概会怎么做）
+
+```
+api.fantasy.fantasyRun
+api.fantasy.fantasyCommit
+api.fantasy.fantasySettle
+api.fantasy.fantasyDream
+api.fantasy.fantasyReport
+```
+
+## imagination（3）
+
+自我想象：自己虚构/走神/胡思乱想（不进真实记忆）
+
+```
+api.imagination.selfImagine
+api.imagination.selfImagineLine
+api.imagination.selfImagineState
 ```
 
 ## starmap（4）

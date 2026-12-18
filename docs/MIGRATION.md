@@ -79,6 +79,7 @@ configure({ dataDir: 'D:/bots/feiyu-data', roleDir: 'D:/bots/roles' });
 
 ```bash
 FEIYU_DATA_DIR=D:/bots/feiyu-data
+FEIYU_HOME=D:/bots/feiyu-data   # 旧名，FEIYU_DATA_DIR 未设时生效
 FEIYU_ROLE_DIR=D:/bots/roles
 ```
 

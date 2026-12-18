@@ -2,75 +2,59 @@
 
 从 1.6.0 到 3.0.0。
 
-> 版本说明：**3.2.0** 是内部预测号，未发布 npm / GitHub；内容已并入 **3.2.1**。**3.2.1** 是上一公开版。**3.2.2** 是 3.2.1 的修复补丁（已发布）。**3.2.3** 是在 3.2.2 上的思维逻辑补丁（2026-12-16）。
->
-> **3.2.0 为什么没发**：3.2.0 只是内部预测号，没有形成独立可发布包；它的改动直接并入 3.2.1。因此 npm/GitHub 上没有 3.2.0 tag/tarball，不是漏发，也没有单独回滚。
+> 版本说明：**3.2.0** 是内部预测号，未发布 npm / GitHub；内容已并入 **3.2.1**。**3.2.1** 是上一公开版。**3.2.2** 是 3.2.1 的修复补丁（已发布，不含德行/幻想推演）。**3.2.3** 是思维逻辑补丁（已发布）。**3.3.1** 在 3.2.3 基础上加入德行/幻想推演/自我想象，并收口记忆/成本诊断。
+
+**3.2.0 为什么没发**：3.2.0 只是内部预测号，没有形成独立可发布包；它的改动直接并入 3.2.1。因此 npm/GitHub 上没有 3.2.0 tag/tarball，3.2.1 是这批改动第一次公开的版本；不是漏发，也没有单独回滚。
 
 ---
 
-## 3.2.3（2026-12-16）
+## 3.3.1（2026-12-17）
 
-> 在 3.2.2 上只调整思维逻辑；不含德行/幻想推演/自我想象。
+> 自检轮：新增两套系统 + 修数据目录漂移。
+> **3.3.1 收口**：同步 3.2.3 健康诊断（traitHintsUnknown 进 doctor/面板、observePerf/P95、test-health）；`FEIYU_HOME` 兼容；明确记忆真身（years/ = 经历真身，brain.memory = 窗口读模型，memory-v2 = 默认关闭影子层）并新增 doctor `memory-truth`；`【想到的】` 加“记得 N 条 · N 年”可见行；selftest 194→197；正式版本文档清掉发布状态标记。
+> **3.3.1 细节**：幻想推演区分好话/冷话（谢谢 → 软下来，随便你/不管了 → 顶回去）；README 记忆口径改为默认 10 年档（forgetDays/windowDays=3650，归档压缩不删除）；API 文档标题更新为 3.3.1；发布文案日期改为 2026-12-17。
+> **3.3.1 token 细节**：静态思维指令缩短（仍保留“判断不是参考”），冷启动提醒从 30 字缩成约 12 字；不改变判断逻辑。
+> **3.3.1 行为接线**：`guiltOf` 接进 `feel`（失信/越界 1 小时内 PAD 偏负）；`detectDeed` 区分主语（含 `isSelf`，鱼自己说“你答应过”不算她失信）并补反问句；HTTP 边车新增 `POST /virtue` 和 `POST /fantasy`。
+> **beta.11 修复**：① 德行结算窗口从 `lastDriftAt` 起算，宿主晚结算不再吞上一周账；② 幻想推演把 `text` 纳入轻量情境偏置，并下调拿不准阈值（gap 0.02→0.015、confidence 0.42→0.385），默认不再恒“我说不好”；③ 自我想象不再拿 persona.units 原文填模板，唤醒去掉重复的“我胡思乱想：”前缀；④ 安装提示不再要求 budget≥300，且只有真的显示才写 installNoticeSeen。**3.3.1 包含 3.2.3 的思维逻辑调整。**
+> **beta.10 修复**：① 发布门禁包内路径修复（`verify-package.mjs` 进 files；包内 `run-suite release` 可跑）；② 字符串 cue 不再走空 cue 兜底（`toCue` 保留 text，且无情境命中的经验不硬塞）；③ antiCases 从硬屏蔽改成降分，win 清反例，不再越撞越空；④ `noteThinkingOutcome` 保留已记录标记，重复 stream 返回 `already-recorded`；无注入/无规则明确 `ok:false`。**3.3.1 包含 3.2.3 的思维逻辑调整。**
+> **beta.9 省 token**：① memory 注入段整行裁剪 320→220 字符（实测 272→171，不改 memory 本体）；② 冷启动提醒去掉长题面（80→38 字符）；③ 安装提示缩成短句（128→约55 字符）；④ DSH 默认工具白名单去掉冗余 `wake`（autoInject 已注入）；⑤ 诊断类工具描述缩短，减少 schema 与误调。没有改 fish 核心记忆/行为，也没有强制降低 reasoning effort。
+> **beta.8 修复**：① DSH 自动注入的 cue 现在带 `who` + 原始 `text`，不会再退化成 `words` 数组导致思维动态永远为空；② 观点命中后，同名经验/basis 原则的证据经验也压掉；③ `【安装提示】` 移到 `【她的思维】` 之后，不再挤占思维预算；④ 修复 CHANGELOG/MEMORY 的控制字符吃首字母；⑤ 补 `docs/MARKET.md`；⑥ `test-memu-import` 在无 `node:sqlite` 时跳过 SQLite 用例。**3.3.1 包含 3.2.3 的思维逻辑调整。**
+> **beta.7 新增**：① 冷启动未答完时在唤醒里提醒（`【冷启动】`）；② 反例 `antiCases`（规则 loss 记触发 cue，同 cue **降分不硬屏蔽**，win 清反例）+ 显式优先级（观点 > 原则 > 经验）；③ 模型变化时自动生成回放计划（`profile.replay`，最多 12 条旧案例），唤醒提示等宿主校准。**3.3.1 包含 3.2.3 的思维逻辑调整。**
+> **beta.6 新增**：思维反馈升级 —— ① `learnTurn` / `noteThinkingOutcome` 把 adherence wins/losses 真正写回 confidence（+0.02 / -0.05；累计 loss 且 confidence <0.35 会 stale）；② 检索把上一轮话题纳入 contextCue，并让 wins/losses 参与排序；③ `reviewDraft` 纳入观点；④ DSH `assistant-stream` + `turn-stopping` 自动做无 draft 的结果反馈（不伪造经验）；⑤ `noteThinkingOutcome` 接入 API。**3.3.1 包含 3.2.3 的思维逻辑调整。**
+> **beta.5 新增**：自我想象 `core/self-imagination.js` —— 自己虚构/走神/胡思乱想，只进 `memory.imagination`（`isReal:false`、`source:'self-imagination'`），2 小时冷却、6 小时唤醒淡出；`pulse` 自动触发，唤醒段 `【胡思乱想】`。**3.3.1 包含 3.2.3 的思维逻辑调整**（归一化去重、给经验留预算）。
+> **beta.4 修复**：TTL 默认改为 curve；插件 API 的 autoBirth 默认改为 false（DSH bundle 仍显式 true，新装用户仍自动出生；直接调用 API 不再被 observe 被动出生）；test-persona-card / test-features / test-update-notice / test-dsh-multi-agent 等旧断言对齐；thinking 观点不再重复注入组成原则；更新提醒不再对 3.1.5+ 弹旧公告；market / ARCHITECTURE / OVERVIEW 版本对齐；verify 与发布门禁共用 run-suite 清单。
+> **beta.3 修复**：安装配置补 `feiyu_virtue/feiyu_fantasy` 工具白名单；junction 不再误报“另有鱼”；推演非法 moves 不崩、中性反应不计入猜中率；历史 token 脱敏；验收脚本版本/工具数改为动态并接入发布门禁。
 
-- `retrieveThinking` 的规则去重改为按归一化文本（去空白/标点）判断，不再只比原字符串。
-- 观点命中后，组成它的原则不再重复注入（3.2.2 已含，3.2.3 继续保留）。
-- 给「经验」至少留一格预算：`standard=2` 时观点/原则不能把两条经验都挤掉；没有经验时才用规则填满。
-- 补 `test-opinions` 回归：观点不重复原则、经验预算不被吃光。
-- 结果反馈：`learnTurn` / `noteThinkingOutcome` 把 adherence wins/losses 写回置信度（+0.02 / -0.05；累计 loss 且 confidence <0.35 会 stale）。
-- 检索：上一轮话题进入 `contextCue`；wins/losses 参与排序；`reviewDraft` 纳入观点。
-- DSH 插件：`assistant-stream` + `turn-stopping` 自动做“没有 draft”的结果反馈，不伪造经验。
-- 冷启动未答完时在唤醒里提醒（`【冷启动】`）；答完不再提醒。
-- 反例 `antiCases`：规则 loss 记触发 cue，同 cue 只降分不永久屏蔽；win 清反例；优先级 观点 > 原则 > 经验。
-- 模型变化时自动生成回放计划（`profile.replay`，最多 12 条），唤醒提示等宿主校准。
-- 省 token：memory 注入段 320→220 整行裁剪（不改 memory 本体）；冷启动提醒去掉长题面（80→约38）；安装提示缩成短句；DSH 默认白名单去掉冗余 `wake`；诊断工具描述缩短。
-- 门禁：把 `verify-package.mjs` 放进包 files，包内 `run-suite release` 不再找不到模块；`toCue` 支持字符串；无情境命中不靠 confidence 强塞经验；antiCases 改降分并在 win 时清；`noteThinkingOutcome` 重复帧幂等。
-- 安装提示不再用 budget≥300 的假门槛；只有真正进入本次唤醒才写 installNoticeSeen。
-- 诊断可见性：认不出的手写特质写入 `brain.meta.traitHintsUnknown`，doctor 和面板都可看见；`observe` 记录最近 200 次耗时（avg/P95），doctor 报出来。
-- 发布门禁：正式版本文档里“当前版本号 + 未发布/待发布”会被 `sync-docs` 直接拦下；`release` 不再吞掉 `sync-docs` 失败。
+**新：德行系统（core/virtue.js）**
 
----
+- 六轴：诚信 / 护短 / 体面 / 记恩 / 克制 / 底线，各带出生值、橡皮筋 ±0.25。
+- 德行账：守信 / 失信 / 护短 / 记恩 / 认错 / 越界 / 冷落，记账**当场不改六轴**。
+- 漂移：7 天一次、一次总和 ≤0.02（人格是 3 天/≤0.01，底线比脾气慢）。
+- 唤醒新增 【德行】（进 stable 前缀，7 天才变一次，不破缓存）。
+- 自动识别只认两种明确说法，其余走 feiyu_virtue action=deed。
 
-## 3.2.2（2026-12-15）
+**新：幻想推演（core/fantasy.js）**
 
-> 只含 3.2.1 发布后修的 Bug，不含 3.3 的新功能（德行 / 幻想推演，下周六）。
-
-**12-15 补丁收口**
-
-- TTL 默认从 hard 改为 curve（10 年档默认；显式 hard 仍可用）。
-- 插件 API 默认 `autoBirth:false`；DSH bundle 的 `cordis.patch.yml` 仍显式 `autoBirth:true`，新装用户仍自动出生默认卡；直接调 API 不再因为一次 observe/消息多一条鱼。
-- 裸路径 junction 修复：`otherBrainRoots()` 按 realpath 去重，`~/.feiyu-brain/state -> qq-bridge/state` 不再误报“另有鱼”。
-- `lib/update-notice` 按版本比较：3.2.1/3.2.2 不再弹 3.1.5 旧公告。
-- 思维观点命中后不再重复注入构成它的原则。
-- 凭据脱敏：`npm_`/`ghp_` 等不进经历、想象池、memoryV2（新增 `core/redact.js`）。
-- `test-persona-card`、`test-features`、`test-dsh-multi-agent`、`test-update-notice`、`test-inject-tier` 等旧断言对齐；`npm run verify` 与 `release.mjs` 共用 `run-suite`。
-- 文档/市场版本对齐到 3.2.2；补 3.2.0 跳号说明和洄游曲线对照说明。
+- 六手：顶回去 / 软下来 / 装傻 / 讲道理 / 撒娇 / 沉默；按对方好感、欠账、她的体面/克制/嘴硬算分。
+- 拿不准（分差 <0.02 或把握 <0.42）→ 不选，输出我说不好。
+- 挂起 → 下条消息用 judgeValue 对账 → 猜中率进校准，猜错唤醒里会说刚才想岔了。
+- 白日梦只进 memory.imagination（isReal:false），永不混进真实经历。
+- 新工具：feiyu_virtue、feiyu_fantasy（工具数 23→25）。
 
 **修：数据目录漂移（P1）**
 
-- 现象：路径里有 junction / 符号链接时，ROOT 会 resolve 到另一个位置，同一台机器凭空多出一个空脑；用户看到的是“记忆没了”，status 显示 0 条经历。
+- 现象：同一台机器上，从仓库目录跑 CLI 会 resolve 出另一个 ROOT，凭空多出一个空脑；用户看到的是记忆没了。
 - 现在：仓库里**已经有脑**才用仓库 state，否则一律用 ~/.feiyu-brain/state。
-- 新增 store.otherBrainRoots()：feiyu doctor 会报“另外还有鱼躺在…”，feiyu_status 也会提示“换启动目录/符号链接就会换一条鱼”。
+- 新增 store.otherBrainRoots()：体检会报另外还有鱼躺在…，feiyu_status 也会提示。
 
-**修：测试与实现脱节**
+**修：文档/接线漂移**
 
-- test-persona-card 还按“没卡时 status 报错”断言，但 autoBirth 默认早已是 true。测试改为显式 autoBirth:false 测那条老路径。
+- README 工具数 22→24/25，补 feiyu_virtue/feiyu_fantasy；audit 的最小参数样例补齐。
+- lib/api.mjs 新增 virtue / fantasy 两组，导出总数 258 全部归组。
 
-**增：记忆完整性回归**
+**测试**
 
-- scripts/test-memory-integrity.mjs：反复落盘 + 重启 5 次，检查年档不膨胀、无重复 id、重启能读回全部、重要记忆不被老化带走（8 项）。
-
-**增：注入分档（省 token，默认关闭行为不变）**
-
-- 新配置 `injectTier: 'full' | 'smart'`，默认 `full`（和老版本完全一致）。
-- `smart` 下：群里**没点名**的消息只注入「人设 + 想到的 + 心情」（约 200 字，省 40%~56%）；私聊、@她、文本里出现她名字（`roleCard` / 称呼）一律全量。
-- 新配置 `defaultAudience`：宿主不说场合时按什么算（`private` 默认 / `group` 给 QQ 群桥接）。
-- 顺手修：注入用的 cue 以前只有 `text`，`audience`/`isAtMe` 永远是默认值（群聊），`【意愿】` 因此算得不准。现在能从 `message.source` 推出场合，也会按名字判断有没有点名。
-- `feiyu_status` 多一行「注入 N 次全量 / M 次精简（已省 X 字）」。
-- 回归：`scripts/test-inject-tier.mjs` 9 项（默认、精简、点名、@、@别人、私聊、计数、没脑）。
-
-**接线**
-
-- lib/api.mjs：otherBrainRoots 归到 life 组，导出 250 个全部归组；docs/API.md 重生成。
+- 新增 test-virtue(11)、test-fantasy(14)、test-virtue-fantasy-wake(11)、test-memory-integrity(9)，全部进 npm run verify。
 
 ---
 
@@ -78,6 +62,7 @@
 
 > 3.2.1 已发布到 npm。本段里的每一条都已经在源码里跑通并有回归测试。
 > 上一版公开版是 3.1.10。
+> 10 年档曲线的对照参考：洄游的遗忘曲线（半衰期 34 分钟 / 19.3 天进墓地）只占 150 年的 0.035%，原样不可用；我们重标定为 14 天保鲜 + 166 天半衰期 + 10 年墓地。对照结论和算式见 `docs/MEMORY-150Y.md`（R(34分钟)=0.5、R(19.3天)=0.22、R(150年)=0.2090；原曲线不可直接沿用）。
 
 **12-12 记忆档案层（10 年窗口外）**
 

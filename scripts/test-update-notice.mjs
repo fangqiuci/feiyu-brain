@@ -22,8 +22,8 @@ t('旧版本看到提醒，第二次不提醒', () => {
 });
 t('当前版本不会再看到 3.1.5 的旧公告', () => {
   const d2 = fs.mkdtempSync(path.join(os.tmpdir(), 'notice2-'));
-  ok(takeUpdateNotice(d2, '3.2.2') === '', '当前版本还弹旧公告');
-  ok(takeUpdateNotice(d2, '3.2.1') === '', '3.2.1 还弹旧公告');
+  ok(takeUpdateNotice(d2, '3.3.1') === '', '当前版本还弹旧公告');
+  ok(takeUpdateNotice(d2, '3.3.1-beta.3') === '', 'beta 也弹了旧公告');
   fs.rmSync(d2, { recursive: true, force: true });
 });
 t('不同数据目录各自提醒一次', () => {

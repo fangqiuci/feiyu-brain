@@ -36,6 +36,9 @@ import { check, syntheticTraits } from './core/invariants.js';
 import { createBody, chooseBody, bodyScores, canDo, CAPABILITY, BODY_KINDS } from './core/body.js';
 import { mulberry32 } from './core/derive.js';
 import { createContract, assertContractImmutable, attentionBoost, beginColdWar, sever, canSever } from './core/relation.js';
+import { ensureVirtue, recordDeed, computeVirtueDrift } from './core/virtue.js';
+import { imagine as fantasyImagine } from './core/fantasy.js';
+import { imagineSelf } from './core/self-imagination.js';
 
 let pass = 0;
 const fails = [];
@@ -2004,6 +2007,32 @@ t('冷启动两难会固化：同卡不重出，换卡才重出', () => {
   assert.equal(c1.cached, false);
   assert.equal(c2.cached, true);
   assert.deepEqual(c1.dilemmas, c2.dilemmas);
+});
+
+console.log('\n── 人物模块（3.3.1） ──');
+t('德行：记账不立刻改轴，到期结算会漂', () => {
+  const vb = { born: Date.now() - 30 * 86400000, meta: {}, persona: { traits: {} } };
+  const v = ensureVirtue(vb);
+  const before = v.axes.诚信;
+  recordDeed(vb, { kind: '失信', who: '测试' }, Date.now());
+  assert.equal(v.axes.诚信, before, '记账不该当场改轴');
+  const t0 = Date.now();
+  v.lastDriftAt = t0 - 8 * 86400000;
+  const d = computeVirtueDrift(vb, t0);
+  assert.ok(Number(d.delta?.诚信) < 0, '到期结算没有产生诚信漂移');
+});
+
+t('幻想：text 进入公式，换句话分数会变', () => {
+  const a = fantasyImagine(b, { who: '测试', text: '你是不是又忘了答应我的事', target: { p: 0.5, grudge: 0, mood: 0, bond: 0.4 } });
+  const c = fantasyImagine(b, { who: '测试', text: '今天加班好累啊', target: { p: 0.5, grudge: 0, mood: 0, bond: 0.4 } });
+  assert.notDeepEqual(a.branches.map((x) => x.score), c.branches.map((x) => x.score), 'text 没进推演公式');
+});
+
+t('自我想象：只进 imagination，绝不写成真实经历', () => {
+  const before = (b.memory.episodes ?? []).length;
+  const rec = imagineSelf(b, { force: true });
+  assert.ok(rec && rec.isReal === false && rec.source === 'self-imagination');
+  assert.equal((b.memory.episodes ?? []).length, before, '虚构被混进真实经历');
 });
 
 console.log(`\n${'─'.repeat(40)}`);

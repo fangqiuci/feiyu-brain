@@ -119,6 +119,24 @@ await t('POST /think /learn /migrate（思维层）', async () => {
   const sub = await post('/think/migrate', { id: 'default', action: 'submit', model: 'V5.0', answers: plan.body.cases.map((c) => ({ id: c.id, answer: c.herMove })) });
   if (!sub.body?.ok) throw new Error('迁移 submit 失败');
 });
+await t('POST /virtue state / deed / drift', async () => {
+  const st = await post('/virtue', { id: 'default', action: 'state' });
+  if (!st.body?.axes || typeof st.body.axes !== 'object') throw new Error('state 没给六轴');
+  if (!st.body?.bias || typeof st.body.bias !== 'object') throw new Error('state 没给 virtueBias');
+  const deed = await post('/virtue', { id: 'default', action: 'deed', kind: '守信', who: '阿肥', what: '测试' });
+  if (!deed.body?.ok) throw new Error('deed 没记上');
+  const drift = await post('/virtue', { id: 'default', action: 'drift' });
+  if (!drift.body?.ok) throw new Error('drift 没结算');
+});
+await t('POST /fantasy run / commit / settle', async () => {
+  const run = await post('/fantasy', { id: 'default', action: 'run', who: '阿肥', text: '谢谢你一直陪着我' });
+  if (!Array.isArray(run.body?.branches) || !run.body.branches.length) throw new Error('run 没演');
+  const move = run.body.pick?.move ?? run.body.branches[0].move;
+  const commit = await post('/fantasy', { id: 'default', action: 'commit', who: '阿肥', move });
+  if (!commit.body?.ok) throw new Error('commit 没挂上');
+  const settle = await post('/fantasy', { id: 'default', action: 'settle', reaction: 0.5 });
+  if (settle.body?.ok !== true) throw new Error('settle 没对账');
+});
 await t('POST /starmap（status / open）', async () => {
   const st = await post('/starmap', { id: 'default', action: 'status' });
   if (!st.body || st.body.ok !== true) throw new Error('status 失败');

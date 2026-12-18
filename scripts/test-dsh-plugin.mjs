@@ -1,4 +1,4 @@
-// 验证 DSH 插件形态：apply 能把 14 个工具都注册上，每个都能跑通。
+// 验证 DSH 插件形态：apply 能把全部工具注册上，每个都能跑通。
 import { execFileSync } from 'node:child_process';
 //
 //   node scripts/test-dsh-plugin.mjs
@@ -73,18 +73,30 @@ const initRes = await initTool.execute({
 });
 if (!initRes.ok) throw new Error('测试前置 init 失败：' + JSON.stringify(initRes).slice(0, 160));
 
-t('注册了 23 个工具（full 模式）', () => {
-  if (tools.length !== 23) throw new Error(`实际 ${tools.length} 个：${tools.map((x) => x.name).join(',')}`);
+t(`注册了 ${mod.ALL_TOOLS?.length ?? 25} 个工具（full 模式）`, () => {
+  if (tools.length !== (mod.ALL_TOOLS?.length ?? 25)) throw new Error(`实际 ${tools.length} 个：${tools.map((x) => x.name).join(',')}`);
+});
+
+t('cordis 工具白名单覆盖全部工具', () => {
+  const yml = fs.readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
+  // autoInject 开启时 wake 是冗余工具，默认白名单可以故意不暴露；
+  // 手动注入宿主可按 cordis 注释把 wake 加回来。
+  const autoInject = /autoInject:\s*true/.test(yml);
+  const missing = (mod.ALL_TOOLS ?? [])
+    .map((x) => x.replace(/^feiyu_/, ''))
+    .filter((n) => !(autoInject && n === 'wake'))
+    .filter((n) => !new RegExp('^\\s*-\\s*' + n + '\\s*$', 'm').test(yml));
+  if (missing.length) throw new Error('白名单漏了：' + missing.join(','));
 });
 
 t('工具名符合约定', () => {
   const names = tools.map((x) => x.name).sort().join(',');
   const want = [
     'feiyu_act', 'feiyu_app', 'feiyu_calendar', 'feiyu_capability', 'feiyu_coldstart', 'feiyu_diary', 'feiyu_emotion',
-    'feiyu_feel', 'feiyu_init', 'feiyu_intent', 'feiyu_learn', 'feiyu_lint', 'feiyu_migrate', 'feiyu_mind',
+    'feiyu_feel', 'feiyu_virtue', 'feiyu_fantasy', 'feiyu_init', 'feiyu_intent', 'feiyu_learn', 'feiyu_lint', 'feiyu_migrate', 'feiyu_mind',
     'feiyu_observe', 'feiyu_plan', 'feiyu_pulse', 'feiyu_snapshot', 'feiyu_starmap', 'feiyu_status',
     'feiyu_think', 'feiyu_tick', 'feiyu_wake',
-  ].join(',');
+  ].sort().join(',');
   if (names !== want) throw new Error(names);
 });
 
