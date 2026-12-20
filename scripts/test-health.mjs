@@ -64,6 +64,7 @@ B.createBrain({ id: 'a', cardText: '你是阿鱼，一条嘴硬的鲸鱼。', ca
 B.observe('a', { who: 'A', text: '你答应过我要来的' });
 assert.ok((B.exportBrain('a').de?.ledger ?? []).some((d) => d.kind === '失信'), '自动记账没记上');
 assert.ok(Number(B.exportBrain('a').affect?.p ?? 0) < 0, '不带 valence 的自动失信没触发内疚 PAD');
+assert.equal(B.exportBrain('a').affect?.mood, '心虚', '内疚没有落到心情');
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log('✔ 诊断可见性自检通过');

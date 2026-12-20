@@ -898,7 +898,7 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   // 安装后给 DSH/用户看一次：宿主 profile 调参不在 npm 包里。
   try {
     if (want.has('install') && !brain.meta?.installNoticeSeen && process.env.FEIYU_NO_INSTALL_NOTICE !== '1') {
-      seg.install = '【安装提示】可选省 token 设置：按 docs/INSTALL-DSH-TOKEN.md 配；不配不影响鱼，只是更费 token。';
+      seg.install = '【安装提示】省 token 配置见 docs/INSTALL-DSH-TOKEN.md（可选）';
     }
   } catch { /* 提示失败不影响唤醒 */ }
 
@@ -2268,10 +2268,11 @@ export function feel(id = DEFAULT_ID, event = {}, opts = {}) {
     if ((dk === '失信' || dk === '越界') && b0.affect) {
       const g = guiltOf(b0, { kind: dk, who: String(event?.who ?? event?.sender ?? '') });
       if (g > 0) {
-        const dp = -g * 0.35, da = g * 0.10, dd = -g * 0.15;
+        const dp = -g * 0.55, da = g * 0.15, dd = -g * 0.20;
         b0.affect.p = Number(Math.max(-1, Math.min(1, Number(b0.affect.p ?? 0) + dp)).toFixed(3));
         b0.affect.a = Number(Math.max(-1, Math.min(1, Number(b0.affect.a ?? 0) + da)).toFixed(3));
         b0.affect.d = Number(Math.max(-1, Math.min(1, Number(b0.affect.d ?? 0) + dd)).toFixed(3));
+        b0.affect.mood = '心虚';
         if (Array.isArray(r?.pad)) {
           r.pad[0] = Number(Math.max(-1, Math.min(1, Number(r.pad[0] ?? 0) + dp)).toFixed(3));
           r.pad[1] = Number(Math.max(-1, Math.min(1, Number(r.pad[1] ?? 0) + da)).toFixed(3));
