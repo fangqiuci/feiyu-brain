@@ -23,6 +23,9 @@
         # 只有确认宿主不支持 context 且宁可烧缓存也要注入时，才改成 true。
         allowSectionInject: false
         autoObserve: true
+        # 3.4.1：DSH 自动路径也能看到推演预览/自动走神，不再只靠工具或定时器。
+        autoFantasy: true
+        autoImagine: true
         # 新装用户没有脑时，第一次唤醒/看状态就自动出生默认卡「小鲸鱼」。
         # 默认 true（2026-12-09 起）：装完即用，不用先记得跑 feiyu_init。
         # 老鱼有脑不会被覆盖；不想要默认卡就配 false，回到"必须先 feiyu_init"。

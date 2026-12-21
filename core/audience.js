@@ -62,7 +62,7 @@ export function topicFit(memory, text = '') {
  * @param {object} [o.memory] 用来算话题契合度
  * @param {string} [o.text]   对方说了什么
  */
-export function expressiveness({ traits = {}, affect = null, audience = 'group', memory = null, text = '' } = {}) {
+export function expressiveness({ traits = {}, affect = null, audience = 'group', memory = null, text = '', virtue = null } = {}) {
   const base = speechProfile(traits).verbosity; // 0~1，人格决定的底子
   const aud = AUDIENCE[audience] ?? AUDIENCE.group;
 
@@ -82,7 +82,11 @@ export function expressiveness({ traits = {}, affect = null, audience = 'group',
     0.28 * (fit - 0.5) * 2      // 话题很合 → +0.28；完全不合 → -0.28
     + 0.16 * p                  // 心情好 → 最多 +0.16
     + 0.12 * (moodFactor - 1)   // 掌控感/兴奋的补充
-    + 0.10 * (aud.factor - 1);  // 场合：只是很小的一项
+    + 0.10 * (aud.factor - 1)   // 场合：只是很小的一项
+    + (virtue && typeof virtue === 'object'
+      ? Math.max(-0.12, Math.min(0.12,
+        0.10 * Number(virtue.loyalty ?? 0) - 0.08 * Number(virtue.pride ?? 0) - 0.06 * Number(virtue.restraint ?? 0)))
+      : 0);
 
   const verbosity = Math.max(0.08, Math.min(0.95, base + shift));
 
@@ -95,6 +99,11 @@ export function expressiveness({ traits = {}, affect = null, audience = 'group',
   if (fit > 0.7) parts.push('说到她在乎的事');
   else if (fit < 0.35) parts.push('这事跟她没什么关系');
   if (aud.factor < 0.8) parts.push(aud.label); // 只在收着的时候提一句
+  if (virtue && typeof virtue === 'object') {
+    const vs = 0.10 * Number(virtue.loyalty ?? 0) - 0.08 * Number(virtue.pride ?? 0) - 0.06 * Number(virtue.restraint ?? 0);
+    if (vs > 0.03) parts.push('护着自己人');
+    else if (vs < -0.03) parts.push('拉不下脸');
+  }
 
   return {
     verbosity: Number(verbosity.toFixed(2)),

@@ -44,6 +44,7 @@ export function desireToReply({
   isAtMe = false,
   relation = null,
   bond = null,
+  virtue = null,
 } = {}) {
   const g = (k, d = 0.5) => Number(traits[k] ?? d);
 
@@ -95,8 +96,13 @@ export function desireToReply({
 
   // 五个权重加起来要等于 1——之前是 1.10，等于悄悄放大了一成
   const W = { base: 0.32, mood: 0.18, topic: 0.18, who: 0.23, context: 0.09 };
+  const vb = virtue && typeof virtue === 'object' ? virtue : {};
+  const vLoyalty = Math.max(-1, Math.min(1, Number(vb.loyalty ?? 0)));
+  const vPride = Math.max(-1, Math.min(1, Number(vb.pride ?? 0)));
+  const vRestraint = Math.max(-1, Math.min(1, Number(vb.restraint ?? 0)));
+  const virtueShift = (isOwner ? 0.04 * vLoyalty : 0.02 * vLoyalty) - 0.03 * vPride + 0.015 * vRestraint;
   const score = Math.max(0, Math.min(1,
-    W.base * base + W.mood * mood + W.topic * topic + W.who * who + W.context * context,
+    W.base * base + W.mood * mood + W.topic * topic + W.who * who + W.context * context + virtueShift,
   ));
 
   // 主人不因为心情差就不理——给个地板
@@ -120,6 +126,8 @@ export function desireToReply({
   else if (topic < 0.35) parts.push('跟她没什么关系');
   if (isAtMe) parts.push('点了她的名');
   if (g('懒') > 0.7 && !isOwner) parts.push('她本来就懒');
+  if (virtueShift > 0.025) parts.push('护着自己人');
+  else if (virtueShift < -0.025) parts.push('拉不下脸');
 
   return {
     score: Number(finalScore.toFixed(2)),
@@ -131,6 +139,7 @@ export function desireToReply({
       topic: Number(topic.toFixed(2)),
       who: Number(who.toFixed(2)),
       context: Number(context.toFixed(2)),
+      virtue: Number(virtueShift.toFixed(3)),
     },
   };
 }

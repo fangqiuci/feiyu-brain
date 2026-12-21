@@ -1096,6 +1096,7 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
       isAtMe: Boolean(cue?.isAtMe),
       relation: brain.relation,
       bond: sender ? bondOf(brain.memory, sender) : null,
+      virtue: virtueBias(brain),
     });
     const dLine = desireLine(desire);
     if (dLine) seg.desire = '【意愿】' + dLine;
@@ -1103,7 +1104,10 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
 
   // 心里那遍还没演完：她想动手之前先猜了一遍"这么说会怎样"
   try {
-    const fLine = fantasyLine(brain);
+    let fLine = fantasyLine(brain);
+    if (!fLine && opts?.autoFantasy && cue?.text) {
+      fLine = fantasyPreviewLine(brain, cue?.who ?? cue?.sender ?? '', cue.text);
+    }
     if (fLine) seg.fantasy = fLine;
   } catch { /* 推演读失败不影响唤醒 */ }
 
@@ -1122,6 +1126,7 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
       audience: cue?.audience ?? 'group',
       memory: brain.memory,
       text: cue?.text ?? '',
+      virtue: virtueBias(brain),
     });
     const vLine = expressLine(voice);
     if (vLine) seg.voice = '【这会儿】' + vLine;
@@ -1301,6 +1306,20 @@ function recordObservePerf(id, t0) {
     b.meta.observePerf = p;
     scheduleSave(b);
   } catch { /* 耗时统计失败不影响 observe */ }
+}
+
+/** DSH 自动推演预热：只在这句话没挂起推演时给一句短预览，不 commit。 */
+function fantasyPreviewLine(brain, who = '', text = '') {
+  const w = String(who || brain?.relation?.address || '');
+  const tg = {
+    p: Number(bondOf(brain.memory, w)?.score ?? 0.5),
+    grudge: Number(brain.meta?.grudges?.[w]?.level ?? 0),
+    mood: 0,
+    bond: Math.min(1, Number(brain.memory?.impressions?.[w]?.count ?? 0) / 20),
+  };
+  const r = fantasyImagine(brain, { who: w, text: String(text ?? ''), target: tg });
+  if (!r || r.unsure || !r.pick) return '';
+  return `【推演】${w || '他'}这句，她大概会${r.pick.move}（把握 ${Math.round(r.confidence * 100)}%）`;
 }
 
 export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
@@ -4033,6 +4052,7 @@ export function howWouldSheSpeak(id = DEFAULT_ID, { audience = 'group', text = '
     audience,
     memory: brain.memory,
     text,
+    virtue: virtueBias(brain),
   });
 }
 
@@ -4053,6 +4073,7 @@ export function willSheReply(id = DEFAULT_ID, cue = {}) {
     isAtMe: Boolean(cue?.isAtMe),
     relation: brain.relation,
     bond: sender ? bondOf(brain.memory, sender) : null,
+    virtue: virtueBias(brain),
   });
 }
 
@@ -4969,7 +4990,7 @@ function snapshotInner(id = DEFAULT_ID) {
     // 她现在用的是哪套情绪参数、改没改过——出问题时第一眼看这个
     voice: (() => {
       try {
-        return expressiveness({ traits: brain.persona.traits, affect: brain.affect, audience: 'group', memory: brain.memory, text: '' });
+        return expressiveness({ traits: brain.persona.traits, affect: brain.affect, audience: 'group', memory: brain.memory, text: '', virtue: virtueBias(brain) });
       } catch { return null; }
     })(),
     hormoneTuning: {

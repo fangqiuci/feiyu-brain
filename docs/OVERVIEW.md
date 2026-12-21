@@ -1,8 +1,8 @@
 # feiyu-brain · 功能与版本总览
 
-> 本文档描述 **3.3.3（2026-12-20）** · 上一公开版 3.3.2（2026-12-18）· 零依赖 · Node ≥ 20 · MIT
-> 25 个工具（kernel 24 / full 25）· 48 个 core 模块 + 25 个 lib 模块 · 197 项自测
-> 3.3.2 已发布；3.3.3 内容同 3.3.2（版本号重发），见 `docs/CHANGELOG.md`
+> 本文档描述 **3.4.1** · 上一公开版 3.3.3（2026-12-20）· 零依赖 · Node ≥ 20 · MIT
+> 25 个工具（kernel 24 / full 25）· 48 个 core 模块 + 25 个 lib 模块 · 198 项自测
+> 3.3.2/3.3.3 是内疚/推演/边车接线补丁；3.4.1 在 3.3.3 上做行为/DSH 适配，见 `docs/CHANGELOG.md`
 
 ---
 
@@ -114,7 +114,7 @@ POST /init /wake /observe /feel /say /diary /migrate /snapshot
 
 ---
 
-## 三、版本线（1.9 → 3.3.3）
+## 三、版本线（1.9 → 3.4.1）
 
 | 版本 | 加了什么 | 修了什么 |
 |---|---|---|
@@ -158,7 +158,7 @@ POST /init /wake /observe /feel /say /diary /migrate /snapshot
 ## 五、测试与质量
 
 ```
-selftest         197 项
+selftest         198 项
 test-serve       40 项（30 协议 + 面板）
 test-contract    85 项（宿主验收）
 test-dsh-plugin  36 项（DSH 形态）

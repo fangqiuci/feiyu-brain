@@ -2035,6 +2035,18 @@ t('自我想象：只进 imagination，绝不写成真实经历', () => {
   assert.equal((b.memory.episodes ?? []).length, before, '虚构被混进真实经历');
 });
 
+console.log('\n── 观感门禁（3.4.1） ──');
+t('自动亏心后读出来是心虚，不是“说不上好不好”', () => {
+  const id = 'gi_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gi-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是阿鱼，一条嘴硬的鲸鱼。', cardName: '阿鱼' });
+  brain.observe(id, { who: 'A', text: '你答应过我要来的' });
+  const wake = brain.wakeLine(id, { who: 'A', text: '在吗' });
+  assert.ok(wake.includes('【心情】心虚'), '观感不对：' + wake.slice(0, 200));
+  assert.ok(!wake.includes('说不上好不好'), '仍然读成“没感觉”');
+});
+
 console.log(`\n${'─'.repeat(40)}`);
 console.log(`通过 ${pass} 项，失败 ${fails.length} 项`);
 if (fails.length) {
