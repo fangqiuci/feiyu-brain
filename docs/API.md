@@ -1,8 +1,8 @@
-# API 边界（3.4.1）
+# API 边界（3.4.2）
 
 > 由 `node scripts/check-api.mjs --write` 生成，不要手改。
 
-共 263 个导出。
+共 264 个导出。
 
 ## life（20）
 
@@ -125,7 +125,7 @@ api.memory.touchByIds
 api.memory.verifyMemory
 ```
 
-## emotion（34）
+## emotion（35）
 
 OCC 评价、激素、心情、身体感觉、实例/变体/归纳、E1~E4
 
@@ -164,6 +164,7 @@ api.emotion.emotionValidity
 api.emotion.emotionValidityOf
 api.emotion.emotionComparePads
 api.emotion.emotionCompareLine
+api.emotion.temperamentState
 ```
 
 ## expression（6）

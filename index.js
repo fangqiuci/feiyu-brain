@@ -16,6 +16,7 @@ import { brief, decay, evolve, shed, weightReport, shellSummary, recentShift, sp
 import { styleVector, flowLevel, flowName, hashTraits, mulberry32 } from './core/derive.js';
 import { createBody, chooseBody, bodyLine, canDo, hasCapability, CAPABILITY, BODY_KINDS, BODY_PROFILES, recordAction } from './core/body.js';
 import { moodResidue } from './core/clock.js';
+import { ensureTemperament, temperIntensity, temperamentHalfLife, recordTemperament, driftTemperament, temperamentState as temperamentStateOf } from './core/temperament.js';
 import { DEFAULT_TZ, timeParts, todayInfo, festivalsFor, isTimeQuestion } from './core/calendar.js';
 import { DEFAULT_ROLE_NAME, DEFAULT_ROLE_CARD } from './core/default-role.js';
 import { expressiveness, expressLine, topicFit } from './core/audience.js';
@@ -1866,6 +1867,14 @@ export function settleBrain(id = DEFAULT_ID, now = nowMs()) {
       }
     } catch (e) { logOnce('[brain] 人格漂移算失败（已忽略）：' + (e?.message ?? e)); }
 
+    // 情绪脾气：独立于 traits 的慢参数层；一次 feel 只记证据，这里才漂
+    try {
+      const dt = driftTemperament(brain, now);
+      if (Object.keys(dt.applied ?? {}).length) {
+        appendAudit(id, { kind: 'temperament-drift', applied: dt.applied, why: dt.why });
+      }
+    } catch (e) { logOnce('[brain] 情绪脾气漂移算失败（已忽略）：' + (e?.message ?? e)); }
+
     // 德行漂移：7 天一次、一次总和 ≤0.02 —— 一次失约不改人，十次才动
     // 和人格漂移分开：人格是"脾气"，德行是"底线"，两者节奏不一样
     try {
@@ -2362,22 +2371,28 @@ export function feel(id = DEFAULT_ID, event = {}, opts = {}) {
 
 function feelInner(id = DEFAULT_ID, event = {}, { blend = 0.65 } = {}) {
   const brain = ensureBrain(id);
+  ensureTemperament(brain);
   // 五条激素先按真实经过时间回落（不需要定时器）
   const prevAffect = brain.affect ?? {};
   const elapsedSince = Number(prevAffect.at ?? brain.meta?.lastFeel?.at ?? 0);
-  const halfLife = brain.persona?.hormoneHalfLife ?? null;
+  const halfLifeRaw = brain.persona?.hormoneHalfLife ?? null;
+  const halfLife = brain.temperament?.recovery ? temperamentHalfLife(brain, halfLifeRaw) : halfLifeRaw;
   const shelf = decayHormones(prevAffect.h ?? emptyHormones(), elapsedSince ? Date.now() - elapsedSince : 0, { halfLife });
+
+  // 情绪脾气：只在进入现有 OCC 前缩放强度，不改情绪模板 / 词表。
+  const incomingIntensity = Number.isFinite(Number(event?.intensity)) ? Number(event.intensity) : 0.5;
+  const temperEvent = brain.temperament?.reactivity ? { ...event, intensity: temperIntensity(brain, incomingIntensity) } : event;
 
   // OCC 四维评价：事件不直接改情绪，先问"跟我有关吗 / 好坏 / 我扛不扛得住 / 怪谁"
   // C：这件事"还会不会再来"
   //   一次性（被路人骂）  → 快涨快退
   //   持续（周五要交东西）→ 同一件事天天压着，强度更高，退得更慢
   const ongoing = event?.expectation === 'ongoing';
-  const occEvent = ongoing ? { ...event, stake: Math.min(1, (Number(event?.stake) || 0.5) * 1.5) } : event;
+  const occEvent = ongoing ? { ...temperEvent, stake: Math.min(1, (Number(event?.stake) || 0.5) * 1.5) } : temperEvent;
   const occ = occAppraise({ event: occEvent, traits: brain.persona.traits, state: brain.state, hormones: shelf });
 
   // 推动激素
-  const pushed = pushHormones(shelf, occ, { traits: brain.persona.traits, event });
+  const pushed = pushHormones(shelf, occ, { traits: brain.persona.traits, event: temperEvent });
 
   // 激素 → PAD（我们的三根轴没变，只是底换了）
   const padFromH = hormonesToPad(pushed.hormones, { traits: brain.persona.traits, map: brain.persona?.hormoneMap ?? null });
@@ -2389,6 +2404,9 @@ function feelInner(id = DEFAULT_ID, event = {}, { blend = 0.65 } = {}) {
   });
   // 记下这一轮的评价和激素，供下次衰减
   r.occ = occ; r.hormones = pushed.hormones; r.hormoneDelta = pushed.delta;
+  if (moodPolicy !== 'host') {
+    try { recordTemperament(brain, event); } catch { /* 证据记不下不影响情绪 */ }
+  }
 
   // 情绪有余温——但**按真实经过的时间**算，不是固定 35%。
   //
@@ -4530,6 +4548,11 @@ export function moodBaseline(id = DEFAULT_ID) {
   return { ok: true, baseline: { p, a, d }, desc, text: desc + '（基线 P ' + p.toFixed(2) + ' / A ' + a.toFixed(2) + ' / D ' + d.toFixed(2) + '）' };
 }
 
+/** 只读：当前情绪脾气 / 证据样本 / 下一次可漂时间。不改参数。 */
+export function temperamentState(id = DEFAULT_ID, opts = {}) {
+  return temperamentStateOf(ensureBrain(id), opts);
+}
+
 
 /**
  * 星图道具：状态存在脑里，脚本和面板读同一个源。
@@ -4737,6 +4760,9 @@ export function starmapOpen(id = DEFAULT_ID, { preview = false, max = 3 } = {}) 
   const nodes = buildNodes(b);
   const out = path.join(dataDir(), 'starmap', `star-map-${id}.html`);
   fs.mkdirSync(path.dirname(out), { recursive: true });
+  // 旧脑/导入数据里的 imagination 可能是空值或旧形状；面板坏掉不能连带把星图也打不开。
+  let sideHtml = '';
+  try { sideHtml = sidebarHtml({ exportBrain }, id); } catch { sideHtml = '<div class="muted">人设面板暂时读不出来，星图仍然可用。</div>'; }
   fs.writeFileSync(out, renderHtml({
     id,
     name: b.roleCard || id,
@@ -4747,7 +4773,7 @@ export function starmapOpen(id = DEFAULT_ID, { preview = false, max = 3 } = {}) 
       mood: b.affect?.mood ?? '—',
     },
     nodes,
-    sideHtml: sidebarHtml({ exportBrain }, id),
+    sideHtml,
     css: '',
     info: preview ? '预览 · 不计次' : `第 ${gate.used} 次 / 共 ${max} 次`,
   }), 'utf8');

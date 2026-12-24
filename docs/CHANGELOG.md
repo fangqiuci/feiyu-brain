@@ -8,6 +8,38 @@
 
 ---
 
+## 3.4.2（2026-12-24）
+
+> 正式版：包含下方 3.4.2-dev.2 的情绪脾气、3.4.2-dev.1 的彩蛋修复以及 3.4.1 的全部行为/适配内容。
+> 已发布 npm / GitHub；本段是正式版入口，dev 细项保留在下面方便追溯。
+
+---
+
+## 3.4.2-dev.2（2026-12-24）
+
+> 情绪脾气（temperament）：长期存在、慢慢漂移的慢参数层。
+>
+> - 新增 `core/temperament.js`，保存 `reactivity` / `recovery` 两个参数，默认都是 0。
+> - 只在 `feelInner` 入口缩放 OCC 强度、乘激素半衰期；不改 OCC/五激素/PAD 公式、词表、情绪模板、唤醒模板。
+> - 每次 `feel` 只记录原始事件证据；`settleBrain` 每 7 天最多结算一次，每次每个参数最多 0.005，硬限 ±0.2；证据偏向负向 → 更容易点着、回温更慢，正向则相反。
+> - 不碰 `persona.traits` / `bornTraits` / 德行；新鱼和老鱼默认参数 0，行为不变。
+> - `feiyu_emotion action=temperament` 与 `POST /emotion action=temperament` 只读查询。
+> - 新增 `scripts/test-temperament.mjs`。
+
+---
+
+## 3.4.2-dev.1（2026-12-23）
+
+> 彩蛋（星图）崩溃修复：
+>
+> - 打开浏览器用的 `spawn` 增加异步 `error` 监听；`cmd/xdg-open/open` 启动失败不再抛未捕获异常把宿主带崩。
+> - CLI `starmap-easter.mjs` 同样补 `error` 监听，失败时给出手动打开路径。
+> - 星图生成时 `sidebarHtml` 加 try/catch；旧脑的 `imagination` 形状异常时不再连带打不开星图。
+> - 彩蛋页 canvas 拿不到 2D context 时降级，不再让整页脚本崩。
+> - 暗号打开从“只认 used===0”改为“剩余次数 > 0”，用完三次前再次念暗号也能打开。
+
+---
+
 ## 3.4.1（2026-12-21）
 
 > 3.4.1 以修复、适配、优化为主，不新增大系统。

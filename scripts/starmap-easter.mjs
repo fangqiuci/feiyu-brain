@@ -33,8 +33,11 @@ if (!r.ok) {
 console.log(r.text);
 if (!preview) {
   try {
-    if (process.platform === 'win32') spawn('cmd', ['/c', 'start', '', r.path], { detached: true, stdio: 'ignore' }).unref();
-    else spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [r.path], { detached: true }).unref();
+    const child = process.platform === 'win32'
+      ? spawn('cmd', ['/c', 'start', '', r.path], { detached: true, stdio: 'ignore' })
+      : spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [r.path], { detached: true, stdio: 'ignore' });
+    child.on('error', () => { console.log('浏览器启动失败，请手动打开：' + r.path); });
+    child.unref();
     console.log('已在浏览器打开。');
   } catch { console.log('双击打开：' + r.path); }
 }
