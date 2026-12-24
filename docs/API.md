@@ -1,8 +1,8 @@
-# API 边界（3.4.2）
+# API 边界（3.4.3）
 
 > 由 `node scripts/check-api.mjs --write` 生成，不要手改。
 
-共 264 个导出。
+共 265 个导出。
 
 ## life（20）
 
@@ -227,12 +227,13 @@ api.body.setBody
 api.body.tryBody
 ```
 
-## mind（20）
+## mind（21）
 
 念头、动机、计划、意图、回怼
 
 ```
 api.mind.actOnThought
+api.mind.actionableThought
 api.mind.approveWant
 api.mind.attribute
 api.mind.canActNow

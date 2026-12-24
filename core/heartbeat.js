@@ -11,6 +11,8 @@
 
 const MINUTE = 60000;
 const HOUR = 3600000;
+/** 「决定完就干」的最低念头强度；canActNow / actOnThought / 宿主查询共用。 */
+export const ACTION_MIN_INTENSITY = 0.55;
 
 export const HEARTBEAT = {
   minBoredom: 0.40,   // 闲得慌
@@ -108,6 +110,7 @@ export function pulse({ mind, drive = {}, want = null, topDim = 0, wantsCount = 
     same.lastAt = now;
     same.times = times + 1;
     same.expiresAt = now + HEARTBEAT.thoughtTtlMs;
+    if (want.dim) same.dim = want.dim;
     return { pulsed: true, thought: same, reason: '又想到这件事了' };
   }
 
@@ -116,6 +119,7 @@ export function pulse({ mind, drive = {}, want = null, topDim = 0, wantsCount = 
     thought: want.thought,
     tool: want.tool,
     detail: want.detail ?? '',
+    dim: want.dim ?? '',
     why: want.why,
     intensity,
     createdAt: now,

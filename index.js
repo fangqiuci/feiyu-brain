@@ -23,7 +23,7 @@ import { expressiveness, expressLine, topicFit } from './core/audience.js';
 import { desireToReply, desireLine } from './core/desire.js';
 import { motivation, behaviorVector, DIMS } from './core/need.js';
 import { initiative } from './core/initiative.js';
-import { pulse as heartbeatPulse, markDone, dropThought, topThought, thoughtLine, boredomGrowth } from './core/heartbeat.js';
+import { pulse as heartbeatPulse, markDone, dropThought, topThought, thoughtLine, boredomGrowth, ACTION_MIN_INTENSITY } from './core/heartbeat.js';
 import { makePlan, stepPlan, finishPlan } from './lib/plan.mjs';
 import { buildIntent } from './lib/intent.mjs';
 import { recordAttempt, trialStats, rankInKind } from './core/trial.js';
@@ -4186,19 +4186,11 @@ export function pulse(id = DEFAULT_ID, { scene = '', now = Date.now() } = {}) {
   let imagined = null;
   try { imagined = imagineSelfCore(brain, { now }); } catch { /* 想象失败不挡心跳 */ }
   saveBrain(brain);
-  // 出口：念头本身就是"思维"，转成意图交给宿主；
-  // 手接没接由宿主决定——没接就只是"想"。
+  // 出口：念头本身就是"思维"，转成意图交给宿主。
+  // 不再只在 r.pulsed 的那一次给 dispatch：同念头想满 3 次/冷却时 r.thought 是 null，
+  // 但 top thought 仍活着。宿主每次 pulse 都能拿到当前 top 的稳定可执行快照。
   let dispatch = null;
-  if (r.pulsed && r.thought) {
-    const hasHand = Boolean(listCapabilities().find((c) => c.name === r.thought.tool));
-    dispatch = {
-      tool: r.thought.tool || 'send_message',
-      why: r.thought.why,
-      thought: r.thought.thought,
-      hasHand,
-      note: hasHand ? '手接上了，可以去做' : '没有这只手，只能想',
-    };
-  }
+  try { dispatch = dispatchOfThought(topThought(brain.mind, now), now); } catch { /* 出口失败不挡 pulse */ }
 
   if (chooseInit && r.pulsed) brain.mind.lastInitiativeAt = now;
   return {
@@ -4221,18 +4213,64 @@ export function initiativeFor(id = DEFAULT_ID, { now = Date.now() } = {}) {
 }
 
 /** 她心里的念头 */
-export function canActNow(id = DEFAULT_ID) {
+/** 当前 top thought → 宿主可用的稳定意图快照（不改状态）。 */
+function dispatchOfThought(thought, now = nowMs()) {
+  if (!thought) return null;
+  const intensity = Number(thought.intensity ?? 0);
+  const tool = thought.tool || 'send_message';
+  const hasHand = Boolean(listCapabilities().find((c) => c.name === tool));
+  const actionable = intensity >= ACTION_MIN_INTENSITY;
+  return {
+    thoughtId: thought.id ?? null,
+    tool,
+    why: thought.why ?? '',
+    thought: thought.thought ?? '',
+    detail: thought.detail ?? '',
+    hasHand,
+    intensity: Number(intensity.toFixed(2)),
+    expiresAt: thought.expiresAt ?? null,
+    remainingMs: thought.expiresAt ? Math.max(0, Number(thought.expiresAt) - now) : null,
+    actionable,
+    note: hasHand
+      ? (actionable ? '手接上了，可以去做' : '有手，但念头还不够强')
+      : (actionable ? '没有这只手，只能想' : '没有这只手，念头也不够强'),
+  };
+}
+
+/** 当前唯一要看的可执行意图：修掉旧版读 top.weight（字段不存在）的门槛 bug。 */
+export function actionableThought(id = DEFAULT_ID, { now = nowMs() } = {}) {
   const brain = ensureBrain(id);
-  const top = topThought(brain.mind, nowMs());
-  if (!top) return { ok: false, text: '这会儿没有非干不可的念头。' };
-  if (top.weight < 0.55) return { ok: false, text: '念头还不够强（' + Number(top.weight).toFixed(2) + '）。' };
-  return { ok: true, dim: top.dim ?? '', weight: top.weight, why: top.why ?? '' };
+  const top = topThought(brain.mind, now);
+  if (!top) return { ok: false, code: 'E_NO_THOUGHT', actionable: false, text: '这会儿没有非干不可的念头。' };
+  const intensity = Number(top.intensity ?? 0);
+  const d = dispatchOfThought(top, now);
+  return {
+    ok: intensity >= ACTION_MIN_INTENSITY,
+    code: intensity >= ACTION_MIN_INTENSITY ? undefined : 'E_THOUGHT_WEAK',
+    actionable: intensity >= ACTION_MIN_INTENSITY,
+    ...d,
+    weight: Number(intensity.toFixed(2)),
+    dim: top.dim ?? '',
+    times: Number(top.times ?? 1),
+    threshold: ACTION_MIN_INTENSITY,
+    text: intensity >= ACTION_MIN_INTENSITY
+      ? `想动手（强度 ${intensity.toFixed(2)}）${top.why ? '：' + top.why : ''}`
+      : `念头还不够强（${intensity.toFixed(2)} < ${ACTION_MIN_INTENSITY}）。`,
+  };
+}
+
+export function canActNow(id = DEFAULT_ID, { now = nowMs() } = {}) {
+  return actionableThought(id, { now });
 }
 
 export function thoughts(id = DEFAULT_ID, { now = Date.now() } = {}) {
   const brain = ensureBrain(id);
   const top = topThought(brain.mind, now);
-  return { top, line: thoughtLine(brain.mind, now), all: (brain.mind?.thoughts ?? []).filter((t) => !t.done && !t.dropped) };
+  return {
+    top,
+    line: thoughtLine(brain.mind, now),
+    all: (brain.mind?.thoughts ?? []).filter((t) => !t.done && !t.dropped && (!t.expiresAt || t.expiresAt > now)),
+  };
 }
 
 /** 去做了 */

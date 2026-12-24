@@ -8,6 +8,19 @@
 
 ---
 
+## 3.4.3（2026-12-24）
+
+> 可执行意图接口修复（供“活闹钟”/宿主在每次触发前查询当前念头）：
+>
+> - `canActNow` / `actOnThought` 的门槛改读 `thought.intensity`（旧代码读不存在的 `top.weight`，门槛形同虚设）；返回值补 `intensity`（并保留数字 `weight` 别名）、`thoughtId`、`expiresAt`、`remainingMs`、`tool`、`hasHand`、`threshold`、`code`。
+> - 新增 `actionableThought(id, {now})`：稳定的当前可执行意图快照；没有念头 → `E_NO_THOUGHT`，强度低于 0.55 → `E_THOUGHT_WEAK`。
+> - `pulse().dispatch` 不再只在 `pulsed` 时出现：每次 pulse 都返回当前 top thought 的 dispatch，包含 thoughtId/intensity/expiresAt/remainingMs/hasHand/actionable。
+> - `thoughts().all` 过滤已过期念头。
+> - `feiyu_act action=now` 与 `feiyu_pulse` 工具返回新字段。
+> - 心跳 thought 保存 `dim`；同念头续热时更新 `dim`。
+
+---
+
 ## 3.4.2（2026-12-24）
 
 > 正式版：包含下方 3.4.2-dev.2 的情绪脾气、3.4.2-dev.1 的彩蛋修复以及 3.4.1 的全部行为/适配内容。
