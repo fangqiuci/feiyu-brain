@@ -38,6 +38,7 @@ import { emptyMemory, addEpisode, addImagination, recall, settle, retrieve, touc
 import { addBond, bondDelta, bondOf, bondLine, decayBonds, bondSensitivity, markBondAbsent, clearBondAbsent, bondAbsentOf, ABSENT_MIN_TIER, BOND_TIERS, BOND_MAX } from './core/bond.js';
 import { learnConcept, conceptOf, conceptAnswer, conceptsIn, makeQuestion } from './core/concept.js';
 import { composeNarrative, narrativeChanged, NARRATIVE_MAX } from './core/self.js';
+import { recordContinuity, continuityLine } from './core/self-continuity.js';
 import { createContract, markAbsent as markAbsentContract, clearAbsent as clearAbsentRelation, relationLine, isAbsent } from './core/relation.js';
 import { attribute, LABELS } from './core/attribution.js';
 import { check } from './core/invariants.js';
@@ -139,6 +140,12 @@ const MEMORY_WAKE_MAX_CHARS = 220; // 「想到的」注入上限：保留高优
 
 function nowMs() {
   return Date.now();
+}
+
+/** observe 的事件时间：历史导入必须用当时的 at/time，而不是观察发生时的墙钟。 */
+function eventTimeOf(event) {
+  const n = Number(event?.at ?? event?.time);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : nowMs();
 }
 
 /** 同一条警告只打一次，别刷屏 */
@@ -739,7 +746,7 @@ function calendarWakeLines(brain, cue = '', now = nowMs()) {
   return seg;
 }
 
-  export const WAKE_SECTIONS = ['persona', 'install', 'self', 'virtue', 'coldStart', 'elsewhere', 'desire', 'fantasy', 'imagine', 'thought', 'hunger', 'voice', 'thinking', 'time', 'today', 'ask', 'emotionAsk', 'wants', 'expect', 'threads', 'relation', 'bond', 'concept', 'flow', 'body', 'mood', 'recent', 'memory', 'exchange', 'search', 'stuck'];
+  export const WAKE_SECTIONS = ['persona', 'install', 'self', 'continuity', 'virtue', 'coldStart', 'elsewhere', 'desire', 'fantasy', 'imagine', 'thought', 'hunger', 'voice', 'thinking', 'time', 'today', 'ask', 'emotionAsk', 'wants', 'expect', 'threads', 'relation', 'bond', 'concept', 'flow', 'body', 'mood', 'recent', 'memory', 'exchange', 'search', 'stuck'];
 
 /**
  * 唤醒拆两层：**稳定前缀**（人设 + 思维协议，跨轮不变，可缓存）和**易变尾部**
@@ -780,7 +787,7 @@ export function hysteresisWindow(messages, { keep = 8, max = 16 } = {}) {
   return list;
 }
 /** 预算不够时的砍法：越靠后越先砍。thinking 紧跟身份，且不参与预算裁剪。 */
-  const WAKE_PRIORITY = ['persona', 'self', 'virtue', 'elsewhere', 'thinking', 'install', 'coldStart', 'time', 'today', 'ask', 'emotionAsk', 'desire', 'fantasy', 'imagine', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'concept', 'bond', 'memory', 'recent', 'mood', 'flow', 'exchange', 'body', 'search', 'stuck'];
+  const WAKE_PRIORITY = ['persona', 'self', 'continuity', 'virtue', 'elsewhere', 'thinking', 'install', 'coldStart', 'time', 'today', 'ask', 'emotionAsk', 'desire', 'fantasy', 'imagine', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'concept', 'bond', 'memory', 'recent', 'mood', 'flow', 'exchange', 'body', 'search', 'stuck'];
 
 /**
  * 把唤醒拆成两块：身份（人设卡+此刻）和判断（思维层）。
@@ -916,6 +923,12 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
   // 「我是谁」——会跟着经历长的那一句
   const nar = brain.self?.narrativeText ?? brain.self?.narrative;
   if (nar) seg.self = `【我是谁】${nar}`;
+
+  // 3.5.1：连续自我——上次到这次，我还记得什么
+  try {
+    const cLine = continuityLine(brain, at);
+    if (cLine) seg.continuity = `【延续】${cLine}`;
+  } catch { /* 连续状态读失败不影响唤醒 */ }
 
   // 「什么德性」——不是脾气，是底线：答应的还不还、自己人护不护、下不下得来台
   try {
@@ -1324,9 +1337,26 @@ function fantasyPreviewLine(brain, who = '', text = '') {
 }
 
 export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
+  if (!event || typeof event !== 'object' || Array.isArray(event)) {
+    return { ok: false, code: 'E_ARGS', text: '没听懂：observe 要一个对象（至少可以有 who / text）。', consistent: [], conflicting: [] };
+  }
   const t0 = process.hrtime.bigint();
   try {
-    return observeCore(id, event, opts);
+    const out = observeCore(id, event, opts);
+    try {
+      const b = ensureBrain(id);
+      const contWho = event?.who ?? event?.sender ?? '';
+      const contText = event?.text ?? event?.what ?? '';
+      let hostile = false;
+      try {
+        const tone = judgeValue(b, { who: contWho, text: String(contText ?? ''), valence: event?.valence ?? 0 });
+        hostile = Number(tone?.good ?? 0) < -0.15;
+      } catch { /* 判断失败仍按原逻辑记 */ }
+      // 【延续】不是垃圾桶：被骂的上一句不能被当成“我还记得上次和谁说了什么”反复回灌。
+      if (!hostile) recordContinuity(b, { kind: 'observe', who: contWho, text: contText, at: eventTimeOf(event) });
+      scheduleSave(b);
+    } catch { /* 连续记录失败不影响 observe */ }
+    return out;
   } finally {
     recordObservePerf(id, t0);
   }
@@ -1335,7 +1365,7 @@ export function observe(id = DEFAULT_ID, event = {}, opts = {}) {
 function observeCore(id = DEFAULT_ID, event = {}, opts = {}) {
   const brain = ensureBrain(id);
   bumpHost(brain, 'observe');
-  const at = nowMs();
+  const at = eventTimeOf(event);
   const doEvolve = opts?.evolve !== false;
   const doRemember = opts?.remember !== false;
 
@@ -1486,7 +1516,7 @@ function observeCore(id = DEFAULT_ID, event = {}, opts = {}) {
     const sameTalk = lastEp
       && String(lastEp.who ?? '') === String(obs.who ?? '')
       && String(lastEp.what ?? '') === String(obs.what ?? '')
-      && at - lastAt < 5 * 60 * 1000;
+      && at >= lastAt && at - lastAt < 5 * 60 * 1000;
 
     // 先判严重度、先记账 —— 哪怕这句话被合并成一条，账也要记
     // 情绪权重：越严重的事记得越牢（这是"记仇"的记忆侧）
@@ -1617,7 +1647,7 @@ function observeCore(id = DEFAULT_ID, event = {}, opts = {}) {
   try {
     brain.drive = brain.drive ?? {};
     brain.drive.boredom = Math.max(0, Number(brain.drive.boredom ?? 0) - 0.25);
-    brain.drive.lastActive = at;
+    brain.drive.lastActive = Math.max(Number(brain.drive.lastActive) || 0, at);
   } catch { /* 忽略 */ }
 
   // 暗号：她对这句话有反应（星图彩蛋的开关）
@@ -1656,7 +1686,7 @@ function observeCore(id = DEFAULT_ID, event = {}, opts = {}) {
   }
 
   brain.meta.observations += 1;
-  brain.meta.lastObservationAt = at;
+  brain.meta.lastObservationAt = Math.max(Number(brain.meta.lastObservationAt) || 0, at);
   // 她刚问过“今天是什么日子”，下一句像回答就记成候选意义；不像就不硬收。
   try { learnCalendarAnswer(brain, ev.text ?? ev.what ?? '', at); } catch { /* 学不到不影响聊天 */ }
   try { handleEmotionProposalAnswer(brain, ev.text ?? ev.what ?? '', ev.who ?? ev.sender ?? ''); } catch { /* 确认失败不影响聊天 */ }
@@ -3709,6 +3739,7 @@ export function refreshNarrative(idOrBrain = DEFAULT_ID, why = 'auto') {
   brain.self.narrative = next;
   if (!Array.isArray(brain.self.narrativeHistory)) brain.self.narrativeHistory = [];
   brain.self.narrativeHistory = [...brain.self.narrativeHistory, { text: next, at: nowMs(), why }].slice(-12);
+  try { recordContinuity(brain, { kind: 'narrative', text: `我是谁更新了（${why}）`, change: next, at: nowMs() }); } catch { /* 忽略 */ }
   if (fromId) { saveBrain(brain); appendAudit(idOrBrain, { kind: 'narrative', why, text: next.slice(0, 60) }); }
   return { changed: true, text: next, version: brain.self.narrativeHistory.length };
 }
@@ -4853,6 +4884,7 @@ export function starmapHeard(text) {
 export function learnTurn(id = DEFAULT_ID, { draft = '', final = '', scene = '', who = '', model = '', feedback = {} } = {}) {
   const b = ensureBrain(id);
   bumpHost(b, 'learn');
+  try { recordContinuity(b, { kind: 'learn', who, text: scene || final || draft, at: nowMs() }); } catch { /* 忽略 */ }
   if (String(draft ?? '').trim() && String(final ?? '').trim()) bumpHost(b, 'learnWithDiff');
   const before = { ...(b.thinking?.metrics ?? {}) };
   const r = learnTurnRaw(b, { draft, final, scene: scene || '', who, model, feedback });
