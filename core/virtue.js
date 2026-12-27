@@ -235,6 +235,13 @@ export function biasOf(brain) {
   if (pride > 0.35) note = '下不来台的时候，宁可不说话';
   else if (restraint < -0.3) note = '话比脑子快，先呛出去再说';
   else if (loyalty > 0.4) note = '自己人被说，会先顶回去';
+  // 出厂值也要有可读的德行理由：之前只有极端阈值，默认人设 note 恒空，
+  // decide() 的 reasons 里德行那一条永远被 Boolean 过滤掉，等于没接。
+  else if (honesty > 0.15) note = '说过的事，会尽量做到';
+  else if (honesty < -0.15) note = '答应过的事，可能会含糊过去';
+  else if (loyalty > 0.15) note = '自己人被说，会先顶回去';
+  else if (restraint > 0.2) note = '话到嘴边，会先停一下';
+  else note = '心里有准绳，先看该不该';
   return { honesty, loyalty, pride, restraint, note };
 }
 

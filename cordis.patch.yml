@@ -82,10 +82,9 @@
         # | summarize | archive | off（永不老化）
         ttlPolicy: curve
 
-        # 曲线模式的两个寿命锚点：
-        #   14 天保鲜 + 166 天半衰 = 第 180 天（半年）原文转摘要
-        #   之后约 1.6 年降到关键词，10 年进墓地
-        curveHalfLifeDays: 166
+        # 曲线模式的两个寿命锚点（10 年档）：
+        #   14 天保鲜 + 730 天（2 年）半衰：2 年 R≈0.5，约 5.4 年降到关键词，10 年进墓地
+        curveHalfLifeDays: 730
         curveGraveDays: 3650
         # 前 14 天 R=1（刚发生的事不会第二天就模糊），第 15 天开始按曲线下降
         curveGraceDays: 14

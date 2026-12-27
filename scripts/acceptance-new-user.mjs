@@ -68,7 +68,7 @@ section('1. 包完整性（新用户拿到的压缩包）');
     ok('没有 .git / state 混进来', !fs.existsSync(path.join(PKG, '.git')) && !fs.existsSync(path.join(PKG, 'state')));
   }
   const yml = fs.readFileSync(path.join(PKG, 'cordis.patch.yml'), 'utf8');
-  ok('cordis 默认 10 年档 + 曲线', /ttlPolicy:\s*curve/.test(yml) && /curveHalfLifeDays:\s*166/.test(yml) && /windowDays:\s*3650/.test(yml));
+ok('cordis 默认 10 年档 + 曲线', /ttlPolicy:\s*curve/.test(yml) && /curveHalfLifeDays:\s*730/.test(yml) && /windowDays:\s*3650/.test(yml));
   ok('cordis 没把 autoBirth 关掉', /autoBirth:\s*true/.test(yml));
   // 工具白名单必须覆盖全部工具，否则新装用户拿不到新工具（virtue/fantasy 就是这样漏的）。
   ok('cordis 工具白名单没有漏工具', /-\s*virtue\b/.test(yml) && /-\s*fantasy\b/.test(yml), '缺 virtue/fantasy');
@@ -207,7 +207,7 @@ section('6. 第一次蜕皮 7~14 天 + 半年/十年曲线');
   ok('身份还在', (b.persona.units || []).some((u) => u.kind === 'identity'));
 
   const dir2 = tmp('curve');
-  B.configure({ dataDir: dir2, ttlPolicy: 'curve', curveHalfLifeDays: 166, curveGraveDays: 3650, curveGraceDays: 14 });
+  B.configure({ dataDir: dir2, ttlPolicy: 'curve', curveHalfLifeDays: 730, curveGraveDays: 3650, curveGraceDays: 14 });
   B.createBrain({ id: 'c', cardText: '你是阿鱼。\n- 我嘴硬。', cardName: '阿鱼' });
   const c = B.ensureBrain('c');
   const now = Date.now();
@@ -215,12 +215,12 @@ section('6. 第一次蜕皮 7~14 天 + 半年/十年曲线');
     const at = now - days * 86400000;
     c.memory.episodes.push({ id, kind: 'episode', who: '主人', what: '这是一段用来测试曲线的话'.repeat(20), at, lastRecall: at, consecutiveDays: 1, longTerm: false, decayR: 1, decayAnchor: at });
   };
-  mk('d90', 90); mk('d400', 400); mk('d4000', 4000);
+  mk('d90', 90); mk('d900', 900); mk('d4000', 4000);
   c.meta.lastSettle = now - 2 * 86400000;
   B.settleBrain('c', now);
   const byId = new Map(c.memory.episodes.map((e) => [e.id, e]));
   ok('90 天还是原文（未压缩）', byId.has('d90') && !byId.get('d90').compressed);
-  ok('400 天压成摘要', c.memory.episodes.some((e) => e.compressed === true), JSON.stringify(c.memory.episodes.map((e) => [e.id, e.compressed])));
+  ok('900 天压成摘要', c.memory.episodes.some((e) => String(e.id).includes('d900') && e.compressed === true), JSON.stringify(c.memory.episodes.map((e) => [e.id, e.compressed])));
   ok('4000 天进墓地', !byId.has('d4000') && c.memory.forgotten.length >= 1);
 }
 

@@ -173,22 +173,22 @@ t('曲线模式：3 个月原文、1 年概要、3 年关键词、11 年墓地',
     }],
     imagination: [], facts: {}, impressions: {}, forgotten: [], cards: [],
   });
-  const opts = { curve: true, halfLifeDays: 166, graveDays: 3650, curveGraceDays: 14 };
+  const opts = { curve: true, halfLifeDays: 730, graveDays: 3650, curveGraceDays: 14 };
 
   const m3 = settle(mk(90), now, opts);
   assert(m3.episodes.length === 1, '3 个月就被清了');
   assert(!m3.episodes[0].compressed, '3 个月就压成概要了');
   assert(m3.episodes[0].what.length > 200, '3 个月原文被截短了');
 
-  const y1 = settle(mk(365), now, opts);
-  assert(y1.episodes[0].compressed === true, '1 年没压成概要');
+  const y1 = settle(mk(900), now, opts);
+  assert(y1.episodes[0].compressed === true, '900 天没压成概要');
 
-  const y3 = settle(mk(1095), now, opts);
-  assert(y3.episodes[0].keywords === true, '3 年没降到关键词');
+  const y3 = settle(mk(2555), now, opts);
+  assert(y3.episodes[0].keywords === true, '7 年没降到关键词');
   assert(y3.episodes[0].what.length <= 30, '关键词没截短：' + y3.episodes[0].what.length);
 
-  const y11 = settle(mk(4015), now, opts);
-  assert(y11.episodes.length === 0, '11 年还留着');
+  const y11 = settle(mk(3650), now, opts);
+  assert(y11.episodes.length === 0, '10 年还留着');
   assert(y11.forgotten.length === 1, '没进墓地');
 });
 

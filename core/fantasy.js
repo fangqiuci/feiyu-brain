@@ -34,6 +34,16 @@ function cueBias(text = '') {
   const s = String(text ?? '');
   const out = {};
   const add = (move, v) => { out[move] = (out[move] ?? 0) + v; };
+  // 普通请求不是撒娇；打招呼也不是撒娇；被骂废物要能顶回去，而不是卡在「没想好」。
+  if (/(帮我|帮忙|请问|能不能|可以帮|怎么办|怎么做|怎么才能|怎么样|教我|写个|写一篇|写一段|查一下|翻译|推荐一下)/.test(s)) {
+    add('讲道理', 0.12); add('软下来', 0.04); add('撒娇', -0.08); add('顶回去', -0.04);
+  }
+  if (/^(?:在吗|在不在|你好|嗨|哈喽|hello|hi|早上好|晚上好|早安|午安|晚安)[\s\S]{0,24}$/i.test(s.trim())) {
+    add('软下来', 0.08); add('讲道理', 0.02); add('撒娇', -0.06); add('顶回去', -0.04);
+  }
+  if (/(废物|垃圾|滚蛋|去死|傻逼|白痴|闭嘴|没用|滚)/.test(s)) {
+    add('顶回去', 0.32); add('沉默', 0.06); add('软下来', -0.16); add('撒娇', -0.10);
+  }
   if (/(忘了|忘记了|答应|不算数|放鸽子|失约|怎么又)/.test(s)) {
     add('软下来', 0.08); add('装傻', 0.04); add('顶回去', -0.03);
   }
@@ -50,7 +60,7 @@ function cueBias(text = '') {
   if (/(不行|难看|蠢|废物|闭嘴|讨厌)/.test(s)) {
     add('顶回去', 0.08); add('沉默', 0.02); add('软下来', -0.04);
   }
-  if (/(谢谢|感谢|陪我|一直陪|辛苦|喜欢你|爱你|想你了|幸好有你)/.test(s)) {
+  if (/(谢谢|感谢|陪我|一直陪|辛苦|喜欢你|爱你|想你了|幸好有你|厉害|真棒|聪明|可爱)/.test(s)) {
     add('软下来', 0.15); add('撒娇', 0.02); add('顶回去', -0.05);
   }
   if (/(随便|不管了|算了|无所谓|随你|不想理|别管我)/.test(s)) {
@@ -117,7 +127,10 @@ export function imagine(brain, { who = '', text = '', target = {}, moves } = {})
     const fit = b.soft ? softFit : hardFit;
     const loyalBoost = move === '顶回去' ? loyal * 0.04 : 0;
     const restraintBoost = hold * (b.risk > 0.15 ? -0.05 : 0.02);
-    const score = r3(dp * 2.2 + faceGain * 0.7 - risk + fit + loyalBoost + restraintBoost + (cue[move] ?? 0));
+    // 撒娇是“有来由的软”，不是所有话的默认答案。没有明确撒娇线索时，压住先验；
+    // 否则好感高的熟人只要开口，哪怕问“豆豆怎么了”也会推成撒娇。
+    const noCoquetryCue = move === '撒娇' && !((cue[move] ?? 0) > 0) ? -0.12 : 0;
+    const score = r3(dp * 2.2 + faceGain * 0.7 - risk + fit + loyalBoost + restraintBoost + (cue[move] ?? 0) + noCoquetryCue);
     return { move, dp: r3(dp), risk: r3(risk), face: r3(faceGain), score };
   }).sort((a, b) => b.score - a.score);
 

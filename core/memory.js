@@ -5,6 +5,7 @@
 
 import { fitCurve, curveRetention, retentionWithGrace, tierOf as curveTier } from './decay-curve.js';
 import { redactSecrets } from './redact.js';
+import { keywords } from './event.js';
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -122,7 +123,35 @@ export function distillGists(memory, now = Date.now(), { minCount = GIST_MIN_COU
   const FUNC = new Set('的了是我你他她它这那就都也还很不在有和与或但而并没被把给对从到为着过吗呢吧啊呀嘛哦嗯一个些么什怎样'.split(''));
   // 只认中日韩汉字二元组：以前 "ke"（英文单词切出来的）也会被当成主题，
   // 结果是"「ke」这件事，前后出现过 50 次"这种谁都不懂的纲。
-  const isRealWord = (g) => /^[\u4e00-\u9fa5]{2}$/.test(g) && !FUNC.has(g[0]) && !FUNC.has(g[1]) && !STOP_GRAMS.has(g);
+  // 3.8.1 修复：用词级切分，不再用跨字 bigram 当“词”。
+  // 「今天遇到」以前会切出“天遇”，十六次后蒸馏成「天遇这件事」。
+  const isRealWord = (g) => /^[\u4e00-\u9fa5]{2,4}$/.test(g) && ![...g].some((ch) => FUNC.has(ch)) && !STOP_GRAMS.has(g);
+  const wordTokens = (s) => {
+    const clean = String(s ?? '').replace(/[\s，。；、！？,.!?;:"'（）()【】\[\]「」]/g, ' ');
+    try {
+      const seg = new Intl.Segmenter('zh', { granularity: 'word' });
+      return [...seg.segment(clean)].filter((x) => x.isWordLike !== false).map((x) => x.segment);
+    } catch {
+      return clean.split(/\s+/).filter(Boolean);
+    }
+  };
+  // 只保留“词内 bigram”和“两个单字词拼成的 bigram”。
+  // 这样“橘猫”（OOV 被切成一字一词）还能成主题，
+  // 而“今天｜遇到”这种两个多字词跨边界拼出的“天遇”不会进来。
+  const topicGrams = (s) => {
+    const tokens = wordTokens(s);
+    const set = new Set();
+    for (let i = 0; i < tokens.length; i++) {
+      const a = tokens[i];
+      if (/^[\u4e00-\u9fa5]{2,}$/.test(a)) {
+        for (let j = 0; j < a.length - 1; j++) set.add(a.slice(j, j + 2));
+      }
+      const b = tokens[i + 1];
+      if (b && /^[\u4e00-\u9fa5]/.test(a) && /^[\u4e00-\u9fa5]/.test(b)
+        && (a.length === 1 || b.length === 1)) set.add(a.slice(-1) + b[0]);
+    }
+    return set;
+  };
 
   const df = new Map();   // 出现在多少条不同经历里
   const days = new Map(); // 横跨多少天（同一天刷十遍不算"反复出现的主题"）
@@ -133,7 +162,7 @@ export function distillGists(memory, now = Date.now(), { minCount = GIST_MIN_COU
     const day = dayStr(e.at ?? e.cardedAt ?? now);
     const who = String(e.who ?? '').trim();
     const seen = new Set();
-    for (const g of bigrams(t)) {
+    for (const g of topicGrams(t)) {
       if (!isRealWord(g) || seen.has(g)) continue;
       seen.add(g);
       df.set(g, (df.get(g) ?? 0) + 1);
@@ -195,6 +224,22 @@ export function distillGists(memory, now = Date.now(), { minCount = GIST_MIN_COU
 
   memory.gists = [...gists.values()];
   return memory.gists.length;
+}
+
+/** 人物纲是旧快照，人物行是实时印象；唤醒前对齐，避免同屏两套计数。 */
+export function syncPersonGists(memory, now = Date.now()) {
+  for (const g of memory.gists ?? []) {
+    if (g.topic !== 'person' || !g.who) continue;
+    const im = memory.impressions?.[g.who];
+    if (!im) continue;
+    const count = Number(im.count ?? 0);
+    const stale = nameFaded(im, now);
+    g.count = count;
+    g.lastAt = Number(im.lastAt ?? 0);
+    g.text = stale
+      ? `有个认识的（${g.who}），聊过 ${count} 次，最后一次是 ${dayStr(im.lastAt)}——名字有点想不起来了`
+      : `${g.who}：认识，聊过 ${count} 次，最近一次 ${dayStr(im.lastAt)}`;
+  }
 }
 
 /** 名字还能不能想起来 */
@@ -868,6 +913,7 @@ export function touchByIds(memory, ids = [], now = Date.now()) {
  * 人脑不是扫描记忆的，记忆是被线索勾出来的。
  */
 export function retrieve(cue, memory, { budget = RETRIEVE_BUDGET_CHARS, maxItems = RETRIEVE_MAX_ITEMS, now = Date.now() } = {}) {
+  try { syncPersonGists(memory, now); } catch { /* 对齐失败不挡检索 */ }
   const out = [];
   const seen = new Set(); // 同一条经历不要在多个通道里重复出现
   const seenText = new Set(); // 文案归一后也别重复（"嗯。"和"嗯"算同一条）
@@ -879,7 +925,14 @@ export function retrieve(cue, memory, { budget = RETRIEVE_BUDGET_CHARS, maxItems
     const t = String(s ?? '').trim();
     return t.length > n ? t.slice(0, n) + '…' : t;
   };
-  const norm = (s) => String(s ?? '').toLowerCase().replace(/[\s，。！？、,.!?；;：:"'「」（）()]/g, '');
+  const norm = (s) => {
+    let t = String(s ?? '').toLowerCase().trim();
+    // 同一条记忆会披不同前缀出现在不同车道：去重看内容，不看包装。
+    t = t.replace(/^（(?:相关|之前)）/, '').replace(/^上次也这样：/, '');
+    const said = /^[^「]{1,16}说过「(.+)」/.exec(t);
+    if (said) t = said[1];
+    return t.replace(/[\s，。！？、,.!?；;：:"'「」（）()]/g, '');
+  };
 
   const push = (text, lane, id) => {
     const t = String(text ?? '').trim();
@@ -895,7 +948,10 @@ export function retrieve(cue, memory, { budget = RETRIEVE_BUDGET_CHARS, maxItems
     used += t.length;
   };
 
-  const { who = '', words = [], mood = null, withCards = true, app = null } = cue ?? {};
+  const cueObj = typeof cue === 'string' ? { text: cue, words: keywords(cue) } : (cue ?? {});
+  const { who = '', mood = null, withCards = true, app = null } = cueObj;
+  let words = Array.isArray(cueObj.words) ? cueObj.words : [];
+  if (!words.length && cueObj.text) words = keywords(cueObj.text);
 
   // ⓪ 平台记忆：她在那个 App 里刷过什么、爱看什么、上次停在哪
   if (app && memory.apps?.[app]) {
@@ -929,9 +985,37 @@ export function retrieve(cue, memory, { budget = RETRIEVE_BUDGET_CHARS, maxItems
   // ⓪ 纲：比细节活得久的那一层，先给它位置
   if (Array.isArray(memory.gists) && memory.gists.length) {
     // 跟这个人有关的纲优先，其余按次数
-    const mine = memory.gists.filter((g) => g.topic === 'person' && g.who && g.who === who);
-    const rest = memory.gists.filter((g) => !mine.includes(g)).sort((a, b) => (b.count ?? 0) - (a.count ?? 0));
+    // 有实时 impression 的人，人物行已经给了权威计数；旧人物纲不再注入，避免同屏两套数。
+    const visibleGists = memory.gists.filter((g) => !(g.topic === 'person' && g.who && memory.impressions?.[g.who]));
+    const mine = visibleGists.filter((g) => g.topic === 'person' && g.who && g.who === who);
+    const rest = visibleGists.filter((g) => !mine.includes(g)).sort((a, b) => (b.count ?? 0) - (a.count ?? 0));
     for (const g of [...mine, ...rest].slice(0, 4)) push(g.text, 'gist', g.id);
+  }
+
+  // ①a 关键词命中经历：先把线索勾出来的那件放前面，再看“最近说过什么”。
+  // 不这样做的话，person 车道和 recent 车道先吃掉 220 字上限，重要旧事永远被挤掉。
+  let strongKeywordHit = false;
+  if (words.length) {
+    const scoreOf = (what) => {
+      const s = String(what ?? '').toLowerCase();
+      let n = 0;
+      for (const w of words) {
+        const t = String(w ?? '').toLowerCase();
+        if (!t) continue;
+        if (t.length >= 2 && s.includes(t)) n += 1 + Math.min(2, t.length / 4);
+        else if (t.length === 1 && s.includes(t)) n += 0.25;
+      }
+      return n;
+    };
+    const matched = memory.episodes
+      .map((e) => ({ e, score: scoreOf(e.what) }))
+      .filter((x) => x.score > 0)
+      .sort((a, b) => (b.score - a.score) || (Number(b.e.at ?? 0) - Number(a.e.at ?? 0)))
+      .slice(0, 3);
+    strongKeywordHit = Boolean(matched[0] && matched[0].score >= 1.5);
+    for (const { e } of matched) {
+      push(`（相关）${clip(e.what)}${e.feel ? `（${e.feel}）` : ''}`, 'episode-keyword', e.id);
+    }
   }
 
   // ① 人：这人是谁 + 跟他的最近三次
@@ -945,7 +1029,8 @@ export function retrieve(cue, memory, { budget = RETRIEVE_BUDGET_CHARS, maxItems
         ? `有个认识的（大概是${who}）——名字有点想不起来了`
         : `${who}：${traits.length ? traits.join('、') : '还不熟'}（${im.count ?? 0} 次）`, 'person');
     }
-    const mine = memory.episodes.filter((e) => e.who === who).slice(-3);
+    // 有强关键词命中时，只留一条“这个人最近说过的”当温度，别让闲话把重要旧事顶走。
+    const mine = memory.episodes.filter((e) => e.who === who).slice(strongKeywordHit ? -1 : -3);
     for (const e of mine) {
       push(`${who}说过「${clip(e.what)}」${e.feel ? `，我当时${e.feel}` : ''}`, 'person', e.id);
     }
@@ -985,13 +1070,13 @@ export function retrieve(cue, memory, { budget = RETRIEVE_BUDGET_CHARS, maxItems
     for (const e of same) push(`上次也这样：${clip(e.what)}`, 'mood', e.id);
   }
 
-  // ④ 最近：近 7 天情绪最重的三件
+  // ④ 最近：近 7 天情绪最重的三件（有强关键词命中时只留一件当背景）
   const week = now - 7 * DAY_MS;
   const recent = memory.episodes
     .filter((e) => (e.at ?? 0) >= week)
     .slice()
     .sort((a, b) => Math.abs(b.emotion ?? 0) - Math.abs(a.emotion ?? 0))
-    .slice(0, 3);
+    .slice(0, strongKeywordHit ? 1 : 3);
   for (const e of recent) push(`${clip(e.what)}${e.feel ? `（${e.feel}）` : ''}`, 'recent', e.id);
 
   // ⑤ 权重：迁移时带了 importance/weight 的旧事，不该因为「不是最近」就永远沉底

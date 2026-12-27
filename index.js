@@ -39,6 +39,8 @@ import { addBond, bondDelta, bondOf, bondLine, decayBonds, bondSensitivity, mark
 import { learnConcept, conceptOf, conceptAnswer, conceptsIn, makeQuestion } from './core/concept.js';
 import { composeNarrative, narrativeChanged, NARRATIVE_MAX } from './core/self.js';
 import { recordContinuity, continuityLine } from './core/self-continuity.js';
+import { decide, decisionLine, decisionOf as decisionSnapshot } from './core/decision.js';
+export { decide };
 import { createContract, markAbsent as markAbsentContract, clearAbsent as clearAbsentRelation, relationLine, isAbsent } from './core/relation.js';
 import { attribute, LABELS } from './core/attribution.js';
 import { check } from './core/invariants.js';
@@ -90,7 +92,7 @@ import { sidebarHtml } from './lib/panel.mjs';
 import { chooseRetort, recordRetortOutcome } from './core/retort.js';
 import { assessSeverity, fileGrievance, noteApology, forgive as forgivePerson, grudgeLevel, grudgeMoodOffset, grudgesOf, questionsOf, answerQuestion, inboxOf, answerInbox } from './core/grievance.js';
 import { computeDrift, applyDrift, biasOf, DRIFT_INTERVAL } from './core/drift.js';
-import { toCue, toObservation, shouldObserve, normalizeEvent } from './core/event.js';
+import { toCue, toObservation, shouldObserve, normalizeEvent, keywords } from './core/event.js';
 import * as emotion from './core/emotion.js';
 import { makeCard, addCard, shouldCompact } from './core/memory.js';
 import { parseAny, dedupe, MIGRATE_FORMATS } from './core/migrate.js';
@@ -128,8 +130,8 @@ let ttlPolicy = 'curve';       // hard | summarize | archive | curve | off（10 
 let moodPolicy = 'brain';      // 情绪双源：brain（脑说了算）| host（宿主说了算）| blend（各一半）
 let compressDays = 90;          // 完整期：90 天没人提 → 压成卡片（10 年档）
 let forgetDays = 3650;          // 卡片期：10 年没人提 → 遗忘（10 年档）
-let curveHalfLifeDays = 166;    // 曲线模式：14 天保鲜 + 166 天半衰 = 第 180 天转摘要（半年）
-let curveGraveDays = 3650;      // 曲线模式：10 年进墓地
+let curveHalfLifeDays = 730;    // 曲线模式（10年档）：14 天保鲜 + 2 年半衰，2 年仍有原文
+let curveGraveDays = 3650;      // 曲线模式：10 年进墓地（带 14 天保鲜也到点）
 let curveGraceDays = 14;        // 曲线模式：前 14 天 R=1，第 15 天开始衰减
 let briefChars = 300;
 let briefRules = 0.25;   // 规章在 brief 里的配额；0 = 一条都不要          // 「此刻的她」多长；老鱼可以调大
@@ -746,7 +748,7 @@ function calendarWakeLines(brain, cue = '', now = nowMs()) {
   return seg;
 }
 
-  export const WAKE_SECTIONS = ['persona', 'install', 'self', 'continuity', 'virtue', 'coldStart', 'elsewhere', 'desire', 'fantasy', 'imagine', 'thought', 'hunger', 'voice', 'thinking', 'time', 'today', 'ask', 'emotionAsk', 'wants', 'expect', 'threads', 'relation', 'bond', 'concept', 'flow', 'body', 'mood', 'recent', 'memory', 'exchange', 'search', 'stuck'];
+  export const WAKE_SECTIONS = ['persona', 'install', 'self', 'continuity', 'decision', 'virtue', 'coldStart', 'elsewhere', 'desire', 'fantasy', 'imagine', 'thought', 'hunger', 'voice', 'thinking', 'time', 'today', 'ask', 'emotionAsk', 'wants', 'expect', 'threads', 'relation', 'bond', 'concept', 'flow', 'body', 'mood', 'recent', 'memory', 'exchange', 'search', 'stuck'];
 
 /**
  * 唤醒拆两层：**稳定前缀**（人设 + 思维协议，跨轮不变，可缓存）和**易变尾部**
@@ -787,7 +789,7 @@ export function hysteresisWindow(messages, { keep = 8, max = 16 } = {}) {
   return list;
 }
 /** 预算不够时的砍法：越靠后越先砍。thinking 紧跟身份，且不参与预算裁剪。 */
-  const WAKE_PRIORITY = ['persona', 'self', 'continuity', 'virtue', 'elsewhere', 'thinking', 'install', 'coldStart', 'time', 'today', 'ask', 'emotionAsk', 'desire', 'fantasy', 'imagine', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'concept', 'bond', 'memory', 'recent', 'mood', 'flow', 'exchange', 'body', 'search', 'stuck'];
+  const WAKE_PRIORITY = ['persona', 'self', 'continuity', 'decision', 'virtue', 'elsewhere', 'thinking', 'install', 'coldStart', 'time', 'today', 'ask', 'emotionAsk', 'desire', 'fantasy', 'imagine', 'thought', 'hunger', 'voice', 'wants', 'expect', 'threads', 'relation', 'concept', 'bond', 'memory', 'recent', 'mood', 'flow', 'exchange', 'body', 'search', 'stuck'];
 
 /**
  * 把唤醒拆成两块：身份（人设卡+此刻）和判断（思维层）。
@@ -799,7 +801,11 @@ export function wakeParts(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
     ? opts.sections.filter((x) => WAKE_SECTIONS.includes(x) && x !== 'thinking')
     : WAKE_SECTIONS.filter((x) => x !== 'thinking');
   const identity = wakeLine(id, eventOrCue, { ...opts, sections: all.length ? all : ['persona'] });
-  const cue = eventOrCue?.who !== undefined ? eventOrCue : toCue(eventOrCue);
+  const cueBase = eventOrCue?.who !== undefined ? eventOrCue : toCue(eventOrCue);
+  // 宿主常直接传 { who, text }（没有 words）；不能因此跳过关键词检索。
+  const cue = cueBase && typeof cueBase === 'object'
+    ? { ...cueBase, words: (Array.isArray(cueBase.words) && cueBase.words.length) ? cueBase.words : keywords(cueBase.text ?? '') }
+    : cueBase;
   const text = typeof cue === 'string' ? cue
     : Array.isArray(cue?.words) ? (cue?.text || cue.words.join(' ')) : (cue?.text ?? cue?.words ?? '');
   const th = thinkingSection(b, text, { limit: THINK_LIMITS[thinkingPolicy] ?? 2 });
@@ -930,6 +936,21 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
     if (cLine) seg.continuity = `【延续】${cLine}`;
   } catch { /* 连续状态读失败不影响唤醒 */ }
 
+  // 3.6.1：判断动作——把意愿/德行/推演收成一个可解释的选择
+  try {
+    const cueD = eventOrCue?.who !== undefined ? eventOrCue : (eventOrCue ? toCue(eventOrCue) : null);
+    const who = cueD?.who ?? cueD?.sender ?? '';
+    if (cueD?.text) {
+      decide(brain, { who, sender: who, text: cueD.text, audience: cueD?.audience, isAtMe: cueD?.isAtMe });
+      scheduleSave(brain);
+      // 小预算唤醒不塞判断段；否则会把 mustKeep 的 thinking 挤出预算。
+      if (budget >= 240) {
+        const dLine = decisionLine(brain);
+        if (dLine) seg.decision = dLine;
+      }
+    }
+  } catch { /* 判断失败不影响唤醒 */ }
+
   // 「什么德性」——不是脾气，是底线：答应的还不还、自己人护不护、下不下得来台
   try {
     const vLine = virtueLine(brain);
@@ -1029,7 +1050,11 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
       : `【心情】${mood}`;
   }
 
-  const cue = eventOrCue?.who !== undefined ? eventOrCue : toCue(eventOrCue);
+  const cueBase = eventOrCue?.who !== undefined ? eventOrCue : toCue(eventOrCue);
+  // 宿主常直接传 { who, text }（没有 words）；不能因此跳过关键词检索。
+  const cue = cueBase && typeof cueBase === 'object'
+    ? { ...cueBase, words: (Array.isArray(cueBase.words) && cueBase.words.length) ? cueBase.words : keywords(cueBase.text ?? '') }
+    : cueBase;
 
   // B 层：心情后面跟一句"因为什么" —— 只有真有事的时候才有
   try {
@@ -1563,7 +1588,16 @@ function observeCore(id = DEFAULT_ID, event = {}, opts = {}) {
       strategy: ev.action?.strategy ?? null,
       evidence: obs.via ?? 'chat',
       source: 'live',
-      ...(rep.important ? { important: true, longTerm: true, importantCount: rep.count, importantSample: rep.sample } : {}),
+      ...(rep.important ? {
+        important: true,
+        longTerm: true,
+        importantCount: rep.count,
+        importantSample: rep.sample,
+        importantReason: '同一话题近期重复提起',
+        // 同批里它已经被标 important/longTerm，expiresAt 必须跟之前被追溯标记的两条一致；
+        // 之前漏了这一项，于是同批 4 条出现 [3650,3650,90,90] 天。
+        expiresAt: at + memoryTiming().longDays * 86400000,
+      } : {}),
     }, at);
     if (rep.important) {
       // 追溯：之前提过的同话题也转重要，别让前两次被压成卡片
@@ -4292,6 +4326,11 @@ export function actionableThought(id = DEFAULT_ID, { now = nowMs() } = {}) {
 
 export function canActNow(id = DEFAULT_ID, { now = nowMs() } = {}) {
   return actionableThought(id, { now });
+}
+
+/** 只读：最近一次判断与去重后的最近 20 条日志。 */
+export function decisionOf(id = DEFAULT_ID) {
+  return decisionSnapshot(ensureBrain(id));
 }
 
 export function thoughts(id = DEFAULT_ID, { now = Date.now() } = {}) {

@@ -130,7 +130,7 @@ export function decayPlan(state, now = Date.now()) {
  * 单 arctan：R(t) = 1 − A·atan(t/k)，t 用分钟。
  * 约束：
  *   R(halfLife) = 0.5
- *   R(grave)    = 0.22
+ *   R(grave)    = 0.218（略低于 0.22 墓地线，带 14 天保鲜也能在 10 年落墓）
  * 解出 k（二分比值）和 A；极限 1 − A·π/2 会自然低于 0.22。
  *
  * 10 年档的默认锚点：halfLife = 730 天（2 年）、grave = 3650 天（10 年）。
@@ -139,7 +139,10 @@ export function decayPlan(state, now = Date.now()) {
 export function fitCurve({ halfLifeDays = 730, graveDays = 3650 } = {}) {
   const half = Math.max(1, Number(halfLifeDays) || 730) * 1440;
   const grave = Math.max(half + 1, (Number(graveDays) || 3650) * 1440);
-  const ratio = (1 - TIER_EDGES.keywordsToForgotten) / (1 - TIER_EDGES.bodyToSummary); // 0.78/0.5
+  // 故意比 0.22 低 0.002：带 curveGraceDays 时 age-14 天，目标刚好等于 0.22 会卡在
+  // “关键词”边界（3650 天仍不遗忘）。留一点余量，10 年到点真的进墓地。
+  const graveTarget = TIER_EDGES.keywordsToForgotten - 0.002;
+  const ratio = (1 - graveTarget) / (1 - TIER_EDGES.bodyToSummary);
   // atan(grave/k) / atan(half/k) = ratio；比值随 k 增大而增大，二分
   let lo = 1, hi = grave * 100;
   for (let i = 0; i < 80; i += 1) {
@@ -202,6 +205,7 @@ export function selfTest() {
   rows.push(['拟合：极限低于墓地', c.limit < 0.22]);
   rows.push(['拟合：2 年仍是本体', tierAtAge(730 * 1440, c) === TIER.BODY]);
   rows.push(['拟合：约 7 年降到关键词', tierAtAge(2555 * 1440, c) === TIER.KEYWORDS]);
+  rows.push(['拟合：10 年（带 14 天保鲜）进墓地', tierOf(retentionWithGrace(3650 * 1440, c, 14)) === TIER.FORGOTTEN]);
   rows.push(['前 14 天 R=1（保鲜期）', retentionWithGrace(13.9 * 1440, c, 14) === 1]);
   rows.push(['第 15 天开始衰减', retentionWithGrace(15 * 1440, c, 14) < 1]);
   rows.push(['第 15 天几乎没掉（>0.999）', retentionWithGrace(15 * 1440, c, 14) > 0.999]);
@@ -209,7 +213,7 @@ export function selfTest() {
   const c6 = fitCurve({ halfLifeDays: 166, graveDays: 3650 });
   rows.push(['半年档：180 天 R≈0.5', near(retentionWithGrace(180 * 1440, c6, 14), 0.5, 0.002)]);
   rows.push(['半年档：90 天还清楚（>0.65）', retentionWithGrace(90 * 1440, c6, 14) > 0.65]);
-  rows.push(['半年档：约 10 年进墓地', tierOf(retentionWithGrace(4000 * 1440, c6, 14)) === TIER.FORGOTTEN]);
+  rows.push(['半年档：约 10 年进墓地', tierOf(retentionWithGrace(3650 * 1440, c6, 14)) === TIER.FORGOTTEN]);
   return rows;
 }
 

@@ -39,13 +39,36 @@ export function normalizeEvent(raw = {}, platform = 'unknown') {
   };
 }
 
-/** 从中文句子里抽几个"能当检索线索"的词（粗，但确定）。 */
+const STOP_SINGLE = new Set('我你她它们的是在有和就也都还吗呢吧啊这那个不就会能可着过很太更最把被给让对到上下里说想去来么什为作以之于而且但'.split(''));
+
+/** 从中文句子里抽几个"能当检索线索"的词：先分词，再补中文 bigram 和英文/数字词。 */
 export function keywords(text, limit = 5) {
-  return String(text)
-    .split(/[，。！？、；：\s,.!?;:]+/)
-    .map((w) => w.trim())
-    .filter((w) => w.length >= 2)
-    .slice(0, limit);
+  const t = String(text ?? '').trim();
+  if (!t) return [];
+  const out = [];
+  const seen = new Set();
+  const add = (w) => {
+    const s = String(w ?? '').trim().toLowerCase();
+    if (!s) return;
+    const cjk = /[\u4e00-\u9fff]/.test(s);
+    if (s.length < 2 && (!cjk || STOP_SINGLE.has(s))) return;
+    if (seen.has(s)) return;
+    seen.add(s);
+    out.push(s);
+  };
+  try {
+    if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+      const seg = new Intl.Segmenter('zh', { granularity: 'word' });
+      for (const part of seg.segment(t)) if (part.isWordLike) add(part.segment);
+    }
+  } catch { /* 老环境没有 ICU：下面 bigram 兜底 */ }
+  // 人名/昵称常被 Segmenter 拆坏；连续中文再补 bigram，保证“豆豆”“阿肥”这类能命中。
+  for (const run of t.match(/[\u4e00-\u9fff]+/g) ?? []) {
+    if (run.length === 1) add(run);
+    for (let i = 0; i < run.length - 1; i += 1) add(run.slice(i, i + 2));
+  }
+  for (const w of t.match(/[A-Za-z0-9_]{2,}/g) ?? []) add(w);
+  return out.slice(0, Math.max(1, Number(limit) || 5));
 }
 
 /** 事件 → 检索线索。 */

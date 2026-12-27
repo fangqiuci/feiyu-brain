@@ -2062,6 +2062,49 @@ t('连续自我：上次说过的事，重启后还接得上', () => {
   assert.equal(e.self?.continuity?.last?.text, '你答应过我要来的', '连续状态没有落盘');
 });
 
+console.log('\n── 判断动作（3.6.1） ──');
+t('判断：有 action / move / reasons，且进唤醒', () => {
+  const id = 'jd_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jd-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是阿鱼，一条嘴硬的鲸鱼。', cardName: '阿鱼' });
+  const wake = brain.wakeLine(id, { who: 'A', text: '你今天怎么这么烦' });
+  assert.ok(wake.includes('【判断】'), '判断没有进唤醒：' + wake.slice(0, 200));
+  const e = brain.exportBrain(id);
+  assert.ok(['reply', 'maybe', 'hold'].includes(e.decision?.last?.action), 'decision.action 缺失');
+  assert.ok(e.decision.last.move, 'decision.move 缺失');
+  assert.ok(Array.isArray(e.decision.last.reasons), 'decision.reasons 缺失');
+});
+
+t('判断不是一档：被骂 hold、被谢 reply、请求讲道理、打招呼不撒娇', () => {
+  const id = 'jd_sem_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jd-sem-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是阿鱼，一条嘴硬的鲸鱼。', cardName: '阿鱼' });
+  const b = brain.ensureBrain(id);
+  const prompts = ['滚', '你真是个废物', '谢谢你你好', '帮我写个文案', '在吗'];
+  const out = prompts.map((text) => brain.decide(b, { text, audience: 'group', isAtMe: true }));
+  assert.ok(out.some((x) => x.action === 'hold'), '被骂仍没有 hold：' + out.map((x) => x.action));
+  assert.ok(out.some((x) => x.action === 'reply'), '被谢仍没有 reply：' + out.map((x) => x.action));
+  assert.ok(new Set(out.map((x) => x.move)).size >= 3, 'move 仍全一样：' + out.map((x) => x.move));
+  assert.ok(new Set(out.map((x) => x.reasons.join('|'))).size >= 3, 'reasons 仍模板化');
+  assert.equal(out[3].move, '讲道理', '中性请求不应被推成撒娇：' + out[3].move);
+  assert.notEqual(out[4].move, '撒娇', '打招呼不应被推成撒娇：' + out[4].move);
+  assert.equal(out[1].move, '顶回去', '被骂废物应能顶回去：' + out[1].move);
+});
+
+t('同一句话重复 wake 不刷判断日志；冻结 brain 返回 E_ARGS', () => {
+  const id = 'jd_log_' + Date.now().toString(36);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jd-log-'));
+  brain.configure({ dataDir: tmp });
+  brain.createBrain({ id, dataDir: tmp, cardText: '你是阿鱼，一条嘴硬的鲸鱼。', cardName: '阿鱼' });
+  for (let i = 0; i < 5; i++) brain.wakeLine(id, { who: 'A', text: '在吗', audience: 'group', isAtMe: true });
+  assert.equal(brain.decisionOf(id).log.length, 1, '重复判断日志没去重');
+  let out;
+  assert.doesNotThrow(() => { out = brain.decide(Object.freeze({}), { text: '在吗' }); });
+  assert.equal(out?.code, 'E_ARGS');
+});
+
 console.log(`\n${'─'.repeat(40)}`);
 console.log(`通过 ${pass} 项，失败 ${fails.length} 项`);
 if (fails.length) {

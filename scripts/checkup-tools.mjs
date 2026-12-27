@@ -76,7 +76,9 @@ for (const tool of tools) {
   const t0 = Date.now();
   try {
     const out = await tool.execute(params);
-    const ok = out?.ok !== false && !out?.code;
+    // feiyu_act now 在“此刻没有念头 / 念头不够强”时返回业务 negative —— 这不是工具坏了。
+    const expectedNoThought = tool.name === 'feiyu_act' && ['E_NO_THOUGHT', 'E_THOUGHT_WEAK'].includes(out?.code);
+    const ok = expectedNoThought || (out?.ok !== false && !out?.code);
     results.push({
       tool: tool.name,
       status: ok ? 'ok' : 'fail',
