@@ -1,10 +1,11 @@
 # 鱼脑记忆系统 · 全链路说明
 
-> 版本 3.6.1
+> 版本 3.6.2
 > **2026-12-09 起默认 10 年档**：完整期 90 天 / 卡片与长期 3650 天 / 加载窗口 3650 天；
 > 重要记忆所在年份会破例加载。下文常量为出厂值，实际值看 `runtimeOptions().timing`。
 > 代码位置：`core/memory.js`、`store.js`、`index.js`、`core/memory-v2.js`
 > 本文只写代码里真有的；数字都来自当前真实鱼（`C:\Users\Admin\qq-bridge\state`）。
+> **字段权威/衰减公式/四档阈值**见 [`MEMORY-CONTRACT.md`](MEMORY-CONTRACT.md)。
 
 ---
 

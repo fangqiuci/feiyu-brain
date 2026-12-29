@@ -1241,7 +1241,17 @@ export function wakeLine(id = DEFAULT_ID, eventOrCue = null, opts = {}) {
     }
   } catch { /* 交互记忆坏了不影响唤醒 */ }
     // 「被想起来」也算提起：检索命中的记忆会续命，一直没人想起的才会老化
-    if (hit.items?.length) touchByIds(brain.memory, hit.items.map((i) => i.id), nowMs());
+    if (hit.items?.length) {
+      touchByIds(brain.memory, hit.items.map((i) => i.id), nowMs());
+      try {
+        // recall 改了 decayR/decayAnchor/lastRecall：同样要回写年档，不然重启就丢续命。
+        brain.meta = brain.meta ?? {};
+        const touchedYears = (brain.memory.episodes ?? [])
+          .map((e) => Number(e?.at)).filter(Number.isFinite).map((n) => new Date(n).getFullYear());
+        brain.meta._dirtyShardYears = [...new Set([...(brain.meta._dirtyShardYears ?? []), ...touchedYears])];
+        scheduleSave(brain);
+      } catch { /* 标脏失败不影响唤醒 */ }
+    }
 
     // 外部检索器（向量/图谱）：同步读缓存，不 await
     if (extraRetriever) {
@@ -1853,6 +1863,10 @@ export function settleBrain(id = DEFAULT_ID, now = nowMs()) {
     }
 
     const archived = [];
+    const preSettleYears = new Set((brain.memory.episodes ?? [])
+      .map((e) => Number(e?.at))
+      .filter(Number.isFinite)
+      .map((n) => new Date(n).getFullYear()));
     if (ttlPolicy !== 'off') {
       settle(brain.memory, now, {
         compressDays,
@@ -1865,6 +1879,14 @@ export function settleBrain(id = DEFAULT_ID, now = nowMs()) {
         } : {}),
         onArchive: (item, reason) => archived.push({ ...item, archiveReason: reason }),
       });
+      // settleCurve 会改写/压缩/移走已有经历；年档要按当前结果整年重写，否则重启后
+      // 年档原文会把 decayR/压缩结果/遗忘全部盖回初始状态（settle 白跑）。
+      try {
+        const postYears = (brain.memory.episodes ?? [])
+          .map((e) => Number(e?.at)).filter(Number.isFinite).map((n) => new Date(n).getFullYear());
+        brain.meta = brain.meta ?? {};
+        brain.meta._dirtyShardYears = [...new Set([...(brain.meta._dirtyShardYears ?? []), ...preSettleYears, ...postYears])];
+      } catch { /* 标脏失败不影响结算 */ }
     }
 
     // 压扁的东西先结成卡片 —— 以前只在 ttlPolicy=summarize/archive 时才做，
@@ -5325,6 +5347,10 @@ export { flowLevel, flowName, styleVector };
 export { attribute } from './core/attribution.js';
 export { PATIENCE_DELTA, applyPatience, isOutburst, whimProbability, wakeReply, sampleStyle } from './core/derive.js';
 export { retrieve, settle, recall, touchByIds } from './core/memory.js';
+export {
+  TIER, TIER_NAMES, TIER_EDGES, tierOf, tierAtAge, curveRetention,
+  retentionWithGrace, retentionAt, fitCurve, decayPlan,
+} from './core/decay-curve.js';
 export { brief } from './core/persona.js';
 export { normalizeEvent, toCue, toObservation, shouldObserve, keywords } from './core/event.js';
 export { dataDir, roleDir } from './store.js';

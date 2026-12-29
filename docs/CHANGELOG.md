@@ -8,6 +8,18 @@
 
 ---
 
+## 3.6.2（2026-12-29）
+
+> 3.6.1 发布后审计补丁：遗忘曲线真的裁剪、同一毫秒的历史消息不再丢、结算状态重启不倒退。
+>
+> - `settleCurve`：进入关键词档不再把 `decayR` 重置为 0.3 / `decayAnchor` 挪到现在（15 天结算 + 14 天保鲜会无限续命，旧版永远卡在 0.30 到不了墓地）；压缩成概要时保留当时真实 R（不再抬到 0.5）。现在连续 settle 会从本体→概要→关键词→遗忘。
+> - 年档分片：`fresh` 判据从 `at > _shardAt` 改为 `!_sharded`，load 时给已读回的 episode 统一标 `_sharded`。同一毫秒的 30 条不同 who/text 不再只落盘 1 条，重启重载 30 条；历史 at 也能补录。
+> - 曲线状态持久化：settle 后的 decayR/decayAnchor/compressed/what 与 recall 续命回写该年份的 `years/YYYY.jsonl`（`_dirtyShardYears` → 整年替换，不再被年档原文盖回）。遗忘/概要重启后仍保持。
+> - 契约：新增 `docs/MEMORY-CONTRACT.md`（时间字段权威、R 公式、tier 0~3、halfLife/grace/grave），并在公开 API 增加 `decay` 组（tierOf / tierAtAge / curveRetention / retentionWithGrace / retentionAt / fitCurve / decayPlan / TIER*）。
+> - 测试：test-361-audit 增加 73 次 15 天 settle 必须遗忘、同一毫秒 30 条落盘+重载、settle 状态重启保持且继续衰减。
+
+---
+
 ## 3.6.1（2026-12-27）
 
 > L3-② 判断动作；发布前检修：把 3.5.1 之后审计确认的记忆/时间/自检修复合入正式线。

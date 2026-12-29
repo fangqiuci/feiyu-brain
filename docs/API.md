@@ -1,8 +1,8 @@
-# API 边界（3.6.1）
+# API 边界（3.6.2）
 
 > 由 `node scripts/check-api.mjs --write` 生成，不要手改。
 
-共 267 个导出。
+共 277 个导出。
 
 ## life（20）
 
@@ -123,6 +123,23 @@ api.memory.shouldCompact
 api.memory.touch
 api.memory.touchByIds
 api.memory.verifyMemory
+```
+
+## decay（10）
+
+遗忘曲线与档位：R(t)、半衰、保鲜期、四档阈值（只算不写）
+
+```
+api.decay.TIER
+api.decay.TIER_NAMES
+api.decay.TIER_EDGES
+api.decay.tierOf
+api.decay.tierAtAge
+api.decay.curveRetention
+api.decay.retentionWithGrace
+api.decay.retentionAt
+api.decay.fitCurve
+api.decay.decayPlan
 ```
 
 ## emotion（35）

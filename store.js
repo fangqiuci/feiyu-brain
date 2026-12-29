@@ -311,7 +311,7 @@ export function appendYearShard(id, year, episode) {
   return file;
 }
 
-function writeYearShard(id, year, list) {
+function writeYearShard(id, year, list, { replace = false } = {}) {
   ensureDir(yearsDir(id));
   const file = yearFile(id, year);
   if (!list.length) {
@@ -328,11 +328,15 @@ function writeYearShard(id, year, list) {
     })();
     const byId = new Map();
     const key = (e) => e?.id ?? `${e?.at ?? 0}|${String(e?.what ?? e?.text ?? '').slice(0, 24)}`;
-    for (const e of onDisk) byId.set(key(e), e);
+    if (!replace) for (const e of onDisk) byId.set(key(e), e);
     for (const e of list) byId.set(key(e), e);
     const merged = [...byId.values()].sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
 
-    const tagged = merged.map((e) => (e && typeof e === 'object' ? { ...e, brainId: id } : e));
+    const tagged = merged.map((e) => {
+      if (!e || typeof e !== 'object') return e;
+      const { _sharded, ...rest } = e;
+      return { ...rest, brainId: id };
+    });
     const body = `${tagged.map((e) => JSON.stringify(e)).join('\n')}\n`;
     const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, body, 'utf8');
@@ -586,7 +590,8 @@ function loadBrainInner(id) {
   if (!eps.length && Array.isArray(main.memory.recent) && main.memory.recent.length) {
     eps.push(...main.memory.recent.map((e) => ({ ...e, _sharded: true })));
   }
-  main.memory.episodes = eps.sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+  main.memory.episodes = eps.sort((a, b) => (a.at ?? 0) - (b.at ?? 0))
+    .map((e) => (e && typeof e === 'object' ? { ...e, _sharded: true } : e));
 
   // 兜底也要"自我修复"：读进来的经历比 recent 新/多时，把 recent 补上并回写。
   // 否则从 .bak 恢复后（旧档、没 recent），一旦年档丢了就真的什么都想不起来。
@@ -773,7 +778,10 @@ function saveBrainUnlocked(brain, { merge = false } = {}) {
   // 只追加"上次之后新增的"，不再整份重写（原实现每条都要重写整年）
   const eps = Array.isArray(brain.memory?.episodes) ? brain.memory.episodes : [];
   const shardAt = Number(brain.meta?._shardAt ?? 0);
-  const fresh = eps.filter((e) => !e?._sharded && Number(e?.at ?? 0) > shardAt);
+  // 以前用 "at > 上次最大 at" 当天花板：同一毫秒的历史消息（群聊连发、
+  // 批量回放、导入）除了第一条之后全被当成“已经分过片”，落盘时静默丢掉。
+  // 权威判据只认内存里的 _sharded（load 时统一补 true）。旧历史 at 也能补录。
+  const fresh = eps.filter((e) => e && !e._sharded && Number.isFinite(Number(e?.at)));
   if (fresh.length) {
     const byYearFresh = new Map();
     for (const e of fresh) {
@@ -790,7 +798,22 @@ function saveBrainUnlocked(brain, { merge = false } = {}) {
       }
     }
     brain.meta = brain.meta ?? {};
-    brain.meta._shardAt = Math.max(...fresh.map((e) => Number(e?.at) ?? 0));
+    brain.meta._shardAt = Math.max(shardAt, ...fresh.map((e) => Number(e?.at) ?? 0));
+  }
+
+  // 曲线/三段结算会改写现有 episode（decayR、压缩结果、关键词正文）；年档只追加新条，
+  // 以前这些改写只活在内存，重启就被年档原文盖回来。settle 自己标脏年份，这里整年替换。
+  const dirtyYears = Array.isArray(brain.meta?._dirtyShardYears)
+    ? brain.meta._dirtyShardYears.map(Number).filter(Number.isFinite)
+    : [];
+  if (dirtyYears.length) {
+    for (const y of new Set(dirtyYears)) {
+      const list = eps.filter((e) => yearOf(e?.at) === y);
+      try {
+        writeYearShard(brain.id, y, list, { replace: true });
+        for (const e of list) if (e && typeof e === 'object') e._sharded = true;
+      } catch { /* 失败下次保存再试 */ }
+    }
   }
   
   // ⚠️ 这里**绝不能**按"当前加载进来的年份"去删年档。
@@ -814,6 +837,7 @@ function saveBrainUnlocked(brain, { merge = false } = {}) {
   // 只写 count 会让所有年份都被当成"很久以前"，懒加载失效（2019 也被读进来）
   const years = new Set(eps.map((e) => yearOf(e.at)));
   const shards = { ...(brain.memory?.shards ?? {}) };
+  for (const y of new Set(dirtyYears)) if (!years.has(y)) delete shards[String(y)];
   for (const y of years) {
     const list = eps.filter((e) => yearOf(e.at) === y);
     const ats = list.map((e) => Number(e.at) || 0).filter(Boolean);
@@ -839,6 +863,7 @@ function saveBrainUnlocked(brain, { merge = false } = {}) {
   delete out.memory.shards?.episodes; // 防御
 
   writeJsonAtomic(file, out);
+  if (dirtyYears.length) brain.meta._dirtyShardYears = [];
   brain.memory = brain.memory ?? {};
   brain.memory.shards = shards;       // 内存对象保持一致
   return brain;

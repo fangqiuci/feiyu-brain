@@ -1,4 +1,4 @@
-// 3.6.1 判断动作 + 发布前记忆/时间 bug 回归。
+// 3.6.1 判断动作 + 3.6.2 曲线/分片/持久化发布后补丁回归。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,6 +8,7 @@ process.env.FEIYU_DISABLE_AUTO_LOOP = '1';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'feiyu-361-audit-'));
 process.env.FEIYU_DATA_DIR = tmp;
 const B = await import('../index.js');
+const S = await import('../store.js');
 B.configure({ dataDir: tmp });
 const make = (id) => B.createBrain({ id, cardText: '你是阿鱼，一条嘴硬的鲸鱼。', cardName: '阿鱼' });
 
@@ -116,5 +117,66 @@ const make = (id) => B.createBrain({ id, cardText: '你是阿鱼，一条嘴硬�
   assert.ok(block.indexOf('（相关）我对花生过敏') < block.indexOf('第49件小事'), '重要记忆没排在闲话前');
 }
 
-console.log('✔ 3.6.1 判断/记忆/时间审计回归全部通过');
+// 8) 曲线真的被 settle 消费：不是只算不裁剪，也不能卡在 0.30。
+{
+  const id = 'a361_curve_decay';
+  make(id);
+  const b = B.ensureBrain(id);
+  const now = Date.now();
+  const D = 86400000;
+  for (let i = 0; i < 2; i += 1) {
+    B.addEpisode(b.memory, {
+      id: 'curve' + i, who: 'A', what: '三年前各自独立的事' + String.fromCharCode(0x4e00 + i),
+      feel: '', mood: '平静', emotion: 0,
+    }, now - 3 * 365 * D);
+  }
+  for (let i = 1; i <= 73; i += 1) B.settleBrain(id, now + i * 15 * D);
+  const m = B.exportBrain(id).memory;
+  assert.equal(m.episodes.length, 0, 'settle 3 年还没把旧经历送进墓地（R 卡在 0.30？）');
+  assert.ok(m.forgotten.length >= 1, '旧经历没有进 forgotten');
+}
+
+// 9) 同一毫秒的 30 条不同历史消息：年档 30 行、重启重载 30 条。
+{
+  const id = 'a361_same_at';
+  make(id);
+  const at = Date.UTC(2023, 5, 1, 12, 0, 0);
+  const year = new Date(at).getFullYear();
+  for (let i = 0; i < 30; i += 1) B.observe(id, { who: 'A', text: '同一秒不同消息 ' + i, at });
+  S.flushPending(id);
+  const file = path.join(tmp, 'brains', id, 'years', `${year}.jsonl`);
+  assert.equal(fs.readFileSync(file, 'utf8').trim().split('\n').length, 30, '同一秒的 30 条没有全写进年档');
+  B.forgetCache(id);
+  const re = B.exportBrain(id).memory.episodes.filter((e) => e.at === at);
+  assert.equal(re.length, 30, '重启重载后同一秒的历史消息仍丢：' + re.length);
+}
+
+// 10) settle 后的压缩/曲线状态重启后还在，不会因为重读年档原文被清零。
+{
+  const id = 'a361_curve_persist';
+  make(id);
+  const b = B.ensureBrain(id);
+  const now = Date.now();
+  const D = 86400000;
+  for (let i = 0; i < 4; i += 1) {
+    B.addEpisode(b.memory, {
+      id: 'persist' + i, who: 'A', what: '三年前独立记忆' + String.fromCharCode(0x4e00 + i),
+      feel: '', mood: '平静', emotion: 0,
+    }, now - 3 * 365 * D);
+  }
+  B.settleBrain(id, now + 30 * D);
+  const before = B.exportBrain(id).memory.episodes;
+  assert.equal(before.length, 1, '首次 settle 没压缩');
+  assert.equal(before[0].compressed, true);
+  const rBefore = before[0].decayR;
+  B.forgetCache(id);
+  const after = B.exportBrain(id).memory.episodes;
+  assert.equal(after.length, 1, '重启后压缩结果被年档原文盖回：' + after.length);
+  assert.equal(after[0].compressed, true, '重启后 compressed 标记丢了');
+  assert.equal(after[0].decayR, rBefore, '重启后 decayR 被重置');
+  for (let i = 2; i <= 36; i += 1) B.settleBrain(id, now + i * 30 * D);
+  assert.equal(B.exportBrain(id).memory.episodes.length, 0, '重启后的曲线又从 0.30 卡住');
+}
+
+console.log('✔ 3.6.2 判断/记忆/时间/曲线/分片持久化审计回归全部通过');
 fs.rmSync(tmp, { recursive: true, force: true });

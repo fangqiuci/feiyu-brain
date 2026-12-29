@@ -848,9 +848,10 @@ function settleCurve(memory, now, opts = {}) {
         what: text.slice(0, 30),
         compressed: true,
         keywords: true,
-        decayR: 0.3,       // 从"关键词档"的起点继续衰减
-        decayAnchor: now,
       };
+      // 不要在这里把 decayR 归 0.3 / decayAnchor 挪到现在：那样每 15 天结算一次，
+      // 14 天保鲜会反复续上，R 永远回不到 <0.22 的墓地线（旧版就卡在 0.30）。
+      // 切到关键词档只改呈现（截断 what），衰减仍按原来的 {decayR,decayAnchor} 继续走。
       if (text.length > 30) archive(e, 'keywords');
       keep.push(next);
       continue;
@@ -870,7 +871,8 @@ function settleCurve(memory, now, opts = {}) {
     const g = compressGroup(list, now);
     g.compressed = true;
     g.keywords = false;
-    g.decayR = 0.5;          // 概要档起点，之后按曲线继续掉
+    // 压缩是呈现变化，不是“满血复活”：从这批最旧的当前 R 接着走，不要凭空抬到 0.5。
+    g.decayR = Math.min(...list.map(ageR));
     g.decayAnchor = now;
     keep.push(g);
     for (const it of list) archive(it, 'compressed');
